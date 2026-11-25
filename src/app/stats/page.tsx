@@ -13,8 +13,8 @@ import {
 } from "@/lib/stats";
 import FormScoreChart from "@/components/FormScoreChart";
 import { StatsSkeleton, ListSkeleton } from "@/components/Skeleton";
-import { format } from "date-fns";
-import { ja } from "date-fns/locale";
+import { formatDateJa } from "@/lib/date";
+import { getCurrentMemberName } from "@/lib/current-member-server";
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -27,6 +27,7 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: strin
 }
 
 async function StatsContent() {
+  const myName = await getCurrentMemberName();
   let matches: Match[] = [];
   try {
     matches = await getMatches();
@@ -34,7 +35,7 @@ async function StatsContent() {
     // 接続失敗時は空配列
   }
 
-  const my = toMyMatches(matches);
+  const my = toMyMatches(matches, myName);
 
   if (my.length === 0) {
     return (
@@ -174,7 +175,7 @@ async function StatsContent() {
               </div>
               {a.earned && a.earnedDate ? (
                 <div className="text-xs text-green-500/80 mt-2">
-                  ✓ {format(new Date(a.earnedDate), "yyyy年M月d日", { locale: ja })} 達成
+                  ✓ {formatDateJa(a.earnedDate, "yyyy年M月d日")} 達成
                 </div>
               ) : (
                 <div className="mt-2">

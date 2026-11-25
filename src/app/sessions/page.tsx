@@ -1,13 +1,11 @@
-
 import { Suspense } from "react";
-import { getMatches, getSessionNames } from "@/lib/sheets";
+import { getMatchesAndSessionNames } from "@/lib/sheets";
 import { Match } from "@/lib/types";
-import { format, getDay } from "date-fns";
-import { ja } from "date-fns/locale";
 import Link from "next/link";
 import { ListSkeleton } from "@/components/Skeleton";
+import { formatDateJa, getDayOfDateString } from "@/lib/date";
+import { getCurrentMemberName } from "@/lib/current-member-server";
 
-const MY_NAME = "ぎんじ";
 const DAY_NAMES = ["日", "月", "火", "水", "木", "金", "土"];
 
 type Session = {
@@ -26,7 +24,11 @@ type DayStats = {
   sessions: number;
 };
 
-function groupByDate(matches: Match[], sessionNames: Record<string, string>): Session[] {
+function groupByDate(
+  matches: Match[],
+  sessionNames: Record<string, string>,
+  myName: string
+): Session[] {
   const map: Record<string, Match[]> = {};
   for (const m of matches) {
     if (!map[m.date]) map[m.date] = [];
@@ -34,18 +36,27 @@ function groupByDate(matches: Match[], sessionNames: Record<string, string>): Se
   }
   return Object.entries(map)
     .map(([date, ms]) => {
-      const myMatches = ms.filter((m) => m.team1.includes(MY_NAME) || m.team2.includes(MY_NAME));
-      const myWins = myMatches.filter((m) => m.team1.includes(MY_NAME) ? m.score1 > m.score2 : m.score2 > m.score1).length;
-      return { date, matches: ms, myWins, myLosses: myMatches.length - myWins, totalMatches: ms.length, name: sessionNames[date] ?? "" };
+      const myMatches = ms.filter((m) => m.team1.includes(myName) || m.team2.includes(myName));
+      const myWins = myMatches.filter((m) =>
+        m.team1.includes(myName) ? m.score1 > m.score2 : m.score2 > m.score1
+      ).length;
+      return {
+        date,
+        matches: ms,
+        myWins,
+        myLosses: myMatches.length - myWins,
+        totalMatches: ms.length,
+        name: sessionNames[date] ?? "",
+      };
     })
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    .sort((a, b) => b.date.localeCompare(a.date));
 }
 
 function calcDayStats(sessions: Session[]): DayStats[] {
   const map: Record<number, DayStats> = {};
   for (const s of sessions) {
     if (s.myWins + s.myLosses === 0) continue;
-    const day = getDay(new Date(s.date));
+    const day = getDayOfDateString(s.date);
     if (!map[day]) map[day] = { day, wins: 0, losses: 0, sessions: 0 };
     map[day].wins += s.myWins;
     map[day].losses += s.myLosses;
@@ -93,7 +104,7 @@ function DayStatsSection({ dayStats }: { dayStats: DayStats[] }) {
   );
 }
 
-function SessionCard({ session }: { session: Session }) {
+function SessionCard({ session, myName }: { session: Session; myName: string }) {
   const total = session.myWins + session.myLosses;
   const winRate = total > 0 ? Math.round((session.myWins / total) * 100) : null;
   const players = new Set<string>();
@@ -107,7 +118,7 @@ function SessionCard({ session }: { session: Session }) {
         <div className="flex items-start justify-between">
           <div className="flex-1 min-w-0">
             <div className="font-semibold text-white">
-              {format(new Date(session.date), "yyyy年M月d日(E)", { locale: ja })}
+              {formatDateJa(session.date, "yyyy年M月d日(E)")}
             </div>
             {session.name && (
               <div className="text-sm text-gray-400 mt-0.5">{session.name}</div>
@@ -115,7 +126,7 @@ function SessionCard({ session }: { session: Session }) {
             <div className="text-xs text-gray-500 mt-1">{session.totalMatches}試合 · 参加{players.size}名</div>
             <div className="flex flex-wrap gap-1 mt-2">
               {[...players].map((p) => (
-                <span key={p} className={`text-xs px-2 py-0.5 rounded-full ${p === MY_NAME ? "bg-green-500/20 text-green-400" : "bg-gray-800 text-gray-400"}`}>
+                <span key={p} className={`text-xs px-2 py-0.5 rounded-full ${p === myName ? "bg-green-500/20 text-green-400" : "bg-gray-800 text-gray-400"}`}>
                   {p}
                 </span>
               ))}
@@ -134,14 +145,15 @@ function SessionCard({ session }: { session: Session }) {
 }
 
 async function SessionList() {
+  const myName = await getCurrentMemberName();
   let matches: Match[] = [];
   let sessionNames: Record<string, string> = {};
   try {
-    [matches, sessionNames] = await Promise.all([getMatches(), getSessionNames()]);
+    ({ matches, sessionNames } = await getMatchesAndSessionNames());
   } catch {
     // 接続失敗時は空
   }
-  const sessions = groupByDate(matches, sessionNames);
+  const sessions = groupByDate(matches, sessionNames, myName);
   const dayStats = calcDayStats(sessions);
 
   if (sessions.length === 0) {
@@ -156,7 +168,7 @@ async function SessionList() {
     <div className="space-y-4">
       <DayStatsSection dayStats={dayStats} />
       <div className="space-y-3">
-        {sessions.map((s) => <SessionCard key={s.date} session={s} />)}
+        {sessions.map((s) => <SessionCard key={s.date} session={s} myName={myName} />)}
       </div>
     </div>
   );

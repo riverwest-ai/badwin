@@ -83,15 +83,15 @@ export default function RootLayout({
           </div>
         </header>
 
-        <Suspense>
-          <LiffProvider>
-            {/* モバイルはボトムナビ分の余白を追加 */}
-            <main className="max-w-2xl mx-auto px-4 py-6 pb-24 md:pb-6">
-              {children}
-            </main>
+        <LiffProvider>
+          {/* モバイルはボトムナビ分の余白を追加 */}
+          <main className="max-w-2xl mx-auto px-4 py-6 pb-24 md:pb-6">
+            {children}
+          </main>
+          <Suspense fallback={null}>
             <BottomNav />
-          </LiffProvider>
-        </Suspense>
+          </Suspense>
+        </LiffProvider>
       </body>
     </html>
   );

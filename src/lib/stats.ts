@@ -1,6 +1,7 @@
 import { Match } from "./types";
+import { DEFAULT_MY_NAME } from "./current-member";
 
-export const MY_NAME = "ぎんじ";
+export const MY_NAME = DEFAULT_MY_NAME;
 
 export type MyMatch = {
   id: string;
@@ -26,11 +27,11 @@ export function isShutoutWin(m: MyMatch): boolean {
 }
 
 // 自分が含まれる試合だけを時系列(古い順)で返す
-export function toMyMatches(matches: Match[]): MyMatch[] {
+export function toMyMatches(matches: Match[], myName: string = MY_NAME): MyMatch[] {
   return matches
-    .filter((m) => m.team1.includes(MY_NAME) || m.team2.includes(MY_NAME))
+    .filter((m) => m.team1.includes(myName) || m.team2.includes(myName))
     .map((m) => {
-      const inTeam1 = m.team1.includes(MY_NAME);
+      const inTeam1 = m.team1.includes(myName);
       const myTeam = inTeam1 ? m.team1 : m.team2;
       const oppTeam = inTeam1 ? m.team2 : m.team1;
       const myScore = inTeam1 ? m.score1 : m.score2;
@@ -45,7 +46,7 @@ export function toMyMatches(matches: Match[]): MyMatch[] {
         won: myScore > oppScore,
         format: (Math.max(myScore, oppScore) >= 21 ? 21 : 15) as 15 | 21,
         hasOpponents: oppTeam.length > 0,
-        partner: myTeam.find((p) => p !== MY_NAME) ?? null,
+        partner: myTeam.find((p) => p !== myName) ?? null,
       };
     })
     .sort((a, b) =>

@@ -1,13 +1,12 @@
-
 import { Suspense } from "react";
 import { getMembers } from "@/lib/sheets";
 import { Member } from "@/lib/types";
 import AddMemberForm from "./AddMemberForm";
 import DeleteMemberButton from "./DeleteMemberButton";
-
-const MY_NAME = "ぎんじ";
+import { getCurrentMemberName } from "@/lib/current-member-server";
 
 async function MemberList() {
+  const myName = await getCurrentMemberName();
   let members: Member[] = [];
   try {
     members = await getMembers();
@@ -33,11 +32,11 @@ async function MemberList() {
               {member.name[0]}
             </div>
             <span className="font-medium text-white">{member.name}</span>
-            {member.name === MY_NAME && (
+            {member.name === myName && (
               <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded-full">あなた</span>
             )}
           </div>
-          {member.name !== MY_NAME && <DeleteMemberButton memberId={member.id} />}
+          {member.name !== myName && <DeleteMemberButton memberId={member.id} />}
         </div>
       ))}
     </div>

@@ -1,6 +1,5 @@
-
 import { Suspense } from "react";
-import { getMatches, getMembers } from "@/lib/sheets";
+import { getMatchesAndMembers } from "@/lib/sheets";
 import { Match, Member } from "@/lib/types";
 import { ListSkeleton } from "@/components/Skeleton";
 
@@ -13,11 +12,13 @@ function calcAllStats(matches: Match[], members: Member[]) {
     const team1Won = m.score1 > m.score2;
     for (const name of m.team1) {
       if (!statsMap[name]) statsMap[name] = { wins: 0, losses: 0 };
-      team1Won ? statsMap[name].wins++ : statsMap[name].losses++;
+      if (team1Won) statsMap[name].wins++;
+      else statsMap[name].losses++;
     }
     for (const name of m.team2) {
       if (!statsMap[name]) statsMap[name] = { wins: 0, losses: 0 };
-      team1Won ? statsMap[name].losses++ : statsMap[name].wins++;
+      if (team1Won) statsMap[name].losses++;
+      else statsMap[name].wins++;
     }
   }
   return Object.entries(statsMap)
@@ -34,7 +35,7 @@ async function RankingList() {
   let matches: Match[] = [];
   let members: Member[] = [];
   try {
-    [matches, members] = await Promise.all([getMatches(), getMembers()]);
+    ({ matches, members } = await getMatchesAndMembers());
   } catch {
     // 接続失敗時は空
   }

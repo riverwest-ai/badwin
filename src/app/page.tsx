@@ -1,14 +1,12 @@
-
 import { Suspense } from "react";
 import Link from "next/link";
 import { getMatches } from "@/lib/sheets";
 import { Match } from "@/lib/types";
-import { format } from "date-fns";
-import { ja } from "date-fns/locale";
 import { StatsSkeleton, ListSkeleton } from "@/components/Skeleton";
 import { toMyMatches, calcFormScore, calcRecentForm, calcStreaks, FORM_START } from "@/lib/stats";
-
-const MY_NAME = "ぎんじ";
+import { compareMatchesDesc, formatDateJa } from "@/lib/date";
+import { getCurrentMemberName } from "@/lib/current-member-server";
+import { CurrentMemberName } from "@/components/LiffProvider";
 
 function Sparkline({ values }: { values: number[] }) {
   if (values.length < 2) return null;
@@ -27,27 +25,27 @@ function Sparkline({ values }: { values: number[] }) {
   );
 }
 
-function calcStats(matches: Match[]) {
+function calcStats(matches: Match[], myName: string) {
   const myMatches = matches.filter(
-    (m) => m.team1.includes(MY_NAME) || m.team2.includes(MY_NAME)
+    (m) => m.team1.includes(myName) || m.team2.includes(myName)
   );
   const wins = myMatches.filter((m) =>
-    m.team1.includes(MY_NAME) ? m.score1 > m.score2 : m.score2 > m.score1
+    m.team1.includes(myName) ? m.score1 > m.score2 : m.score2 > m.score1
   ).length;
   const losses = myMatches.length - wins;
   const winRate = myMatches.length > 0 ? Math.round((wins / myMatches.length) * 100) : 0;
   return { total: myMatches.length, wins, losses, winRate };
 }
 
-function calcPartnerStats(matches: Match[]) {
+function calcPartnerStats(matches: Match[], myName: string) {
   const partnerMap: Record<string, { wins: number; total: number }> = {};
   for (const m of matches) {
-    const inTeam1 = m.team1.includes(MY_NAME);
-    const inTeam2 = m.team2.includes(MY_NAME);
+    const inTeam1 = m.team1.includes(myName);
+    const inTeam2 = m.team2.includes(myName);
     if (!inTeam1 && !inTeam2) continue;
     const partner = inTeam1
-      ? m.team1.find((p) => p !== MY_NAME)
-      : m.team2.find((p) => p !== MY_NAME);
+      ? m.team1.find((p) => p !== myName)
+      : m.team2.find((p) => p !== myName);
     if (!partner) continue;
     const won = inTeam1 ? m.score1 > m.score2 : m.score2 > m.score1;
     if (!partnerMap[partner]) partnerMap[partner] = { wins: 0, total: 0 };
@@ -56,18 +54,19 @@ function calcPartnerStats(matches: Match[]) {
   }
   return Object.entries(partnerMap)
     .map(([name, s]) => ({ name, wins: s.wins, total: s.total, winRate: Math.round((s.wins / s.total) * 100) }))
-    .sort((a, b) => b.winRate - a.winRate);
+    .sort((a, b) => b.winRate - a.winRate || b.total - a.total);
 }
 
-function calcOpponentStats(matches: Match[]) {
+function calcOpponentStats(matches: Match[], myName: string) {
   const oppMap: Record<string, { wins: number; total: number }> = {};
   for (const m of matches) {
-    const inTeam1 = m.team1.includes(MY_NAME);
-    const inTeam2 = m.team2.includes(MY_NAME);
+    const inTeam1 = m.team1.includes(myName);
+    const inTeam2 = m.team2.includes(myName);
     if (!inTeam1 && !inTeam2) continue;
     const opponents = inTeam1 ? m.team2 : m.team1;
     if (opponents.length === 0) continue;
-    const key = opponents.join(" & ");
+    // "A & B" と "B & A" が別集計にならないようソートして正規化
+    const key = [...opponents].sort((a, b) => a.localeCompare(b, "ja")).join(" & ");
     const won = inTeam1 ? m.score1 > m.score2 : m.score2 > m.score1;
     if (!oppMap[key]) oppMap[key] = { wins: 0, total: 0 };
     oppMap[key].total++;
@@ -75,35 +74,65 @@ function calcOpponentStats(matches: Match[]) {
   }
   return Object.entries(oppMap)
     .map(([name, s]) => ({ name, wins: s.wins, total: s.total, winRate: Math.round((s.wins / s.total) * 100) }))
-    .sort((a, b) => b.winRate - a.winRate);
+    .sort((a, b) => b.winRate - a.winRate || b.total - a.total);
 }
 
-function MatchCard({ match }: { match: Match }) {
-  const inTeam1 = match.team1.includes(MY_NAME);
-  const myTeam = inTeam1 ? match.team1 : match.team2;
-  const oppTeam = inTeam1 ? match.team2 : match.team1;
-  const myScore = inTeam1 ? match.score1 : match.score2;
-  const oppScore = inTeam1 ? match.score2 : match.score1;
-  const won = myScore > oppScore;
+function MatchCard({ match, myName }: { match: Match; myName: string }) {
+  const inTeam1 = match.team1.includes(myName);
+  const inTeam2 = match.team2.includes(myName);
+  const isMyMatch = inTeam1 || inTeam2;
+
+  const leftTeam = isMyMatch ? (inTeam1 ? match.team1 : match.team2) : match.team1;
+  const rightTeam = isMyMatch ? (inTeam1 ? match.team2 : match.team1) : match.team2;
+  const leftScore = isMyMatch ? (inTeam1 ? match.score1 : match.score2) : match.score1;
+  const rightScore = isMyMatch ? (inTeam1 ? match.score2 : match.score1) : match.score2;
+  const leftWon = leftScore > rightScore;
+
   return (
     <div className="bg-gray-900 rounded-xl p-4 border border-gray-800">
       <div className="flex items-center justify-between mb-2">
         <span className="text-xs text-gray-500">
-          {format(new Date(match.date), "M月d日(E)", { locale: ja })}
+          {formatDateJa(match.date, "M月d日(E)")}
         </span>
-        <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${won ? "bg-green-500/20 text-green-400" : "bg-red-500/20 text-red-400"}`}>
-          {won ? "WIN" : "LOSE"}
-        </span>
+        {isMyMatch && (
+          <span
+            className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+              leftWon ? "bg-green-500/20 text-green-400" : "bg-red-500/20 text-red-400"
+            }`}
+          >
+            {leftWon ? "WIN" : "LOSE"}
+          </span>
+        )}
       </div>
       <div className="flex items-center gap-3">
         <div className="flex-1 text-sm">
-          <div className="font-semibold text-white">{myTeam.join(" & ")}</div>
-          <div className="text-gray-500 text-xs mt-0.5">vs {oppTeam.join(" & ")}</div>
+          <div className="font-semibold text-white">{leftTeam.join(" & ")}</div>
+          <div className="text-gray-500 text-xs mt-0.5">
+            {rightTeam.length > 0 ? `vs ${rightTeam.join(" & ")}` : "相手未記録"}
+          </div>
         </div>
         <div className="text-right">
-          <span className={`text-2xl font-bold ${won ? "text-green-400" : "text-red-400"}`}>{myScore}</span>
+          <span
+            className={`text-2xl font-bold ${
+              isMyMatch
+                ? leftWon
+                  ? "text-green-400"
+                  : "text-red-400"
+                : leftWon
+                ? "text-green-400"
+                : "text-gray-300"
+            }`}
+          >
+            {leftScore}
+          </span>
           <span className="text-gray-600 mx-1">-</span>
-          <span className="text-xl font-semibold text-gray-400">{oppScore}</span>
+          <span
+            className={`text-xl font-semibold ${
+              !isMyMatch && !leftWon ? "text-green-400" : "text-gray-400"
+            }`}
+          >
+            {rightScore}
+          </span>
         </div>
       </div>
     </div>
@@ -111,6 +140,7 @@ function MatchCard({ match }: { match: Match }) {
 }
 
 async function DashboardContent() {
+  const myName = await getCurrentMemberName();
   let matches: Match[] = [];
   try {
     matches = await getMatches();
@@ -118,13 +148,13 @@ async function DashboardContent() {
     // 接続失敗時は空配列
   }
 
-  const sorted = [...matches].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  const stats = calcStats(matches);
-  const partnerStats = calcPartnerStats(matches);
-  const opponentStats = calcOpponentStats(matches);
+  const sorted = [...matches].sort(compareMatchesDesc);
+  const stats = calcStats(matches, myName);
+  const partnerStats = calcPartnerStats(matches, myName);
+  const opponentStats = calcOpponentStats(matches, myName);
   const recent = sorted.slice(0, 5);
 
-  const my = toMyMatches(matches);
+  const my = toMyMatches(matches, myName);
   const form = calcFormScore(my);
   const current = form.at(-1);
   const recent10 = calcRecentForm(my, 10);
@@ -221,7 +251,7 @@ async function DashboardContent() {
             <Link href="/matches" className="text-xs text-green-400 hover:text-green-300">すべて見る →</Link>
           </div>
           <div className="space-y-2">
-            {recent.map((m) => <MatchCard key={m.id} match={m} />)}
+            {recent.map((m) => <MatchCard key={m.id} match={m} myName={myName} />)}
           </div>
         </div>
       )}
@@ -242,7 +272,7 @@ export default function HomePage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-white">
-          こんにちは、<span className="text-green-400">{MY_NAME}</span> さん 👋
+          こんにちは、<span className="text-green-400"><CurrentMemberName /></span> さん 👋
         </h1>
         <p className="text-gray-500 text-sm mt-1">あなたの戦績をチェックしよう</p>
       </div>

@@ -1,15 +1,12 @@
-
 import { Suspense } from "react";
-import { getMatches, getSessionNames } from "@/lib/sheets";
+import { getMatchesAndSessionNames } from "@/lib/sheets";
 import { Match } from "@/lib/types";
-import { format } from "date-fns";
-import { ja } from "date-fns/locale";
 import Link from "next/link";
 import { ListSkeleton } from "@/components/Skeleton";
 import SessionNameEditor from "@/components/SessionNameEditor";
-
-
-const MY_NAME = "ぎんじ";
+import DeleteMatchButton from "@/app/matches/DeleteMatchButton";
+import { formatDateJa } from "@/lib/date";
+import { getCurrentMemberName } from "@/lib/current-member-server";
 
 function calcPlayerStats(matches: Match[]) {
   const stats: Record<string, { wins: number; losses: number }> = {};
@@ -17,11 +14,13 @@ function calcPlayerStats(matches: Match[]) {
     const team1Won = m.score1 > m.score2;
     for (const p of m.team1) {
       if (!stats[p]) stats[p] = { wins: 0, losses: 0 };
-      team1Won ? stats[p].wins++ : stats[p].losses++;
+      if (team1Won) stats[p].wins++;
+      else stats[p].losses++;
     }
     for (const p of m.team2) {
       if (!stats[p]) stats[p] = { wins: 0, losses: 0 };
-      team1Won ? stats[p].losses++ : stats[p].wins++;
+      if (team1Won) stats[p].losses++;
+      else stats[p].wins++;
     }
   }
   return Object.entries(stats)
@@ -32,11 +31,14 @@ function calcPlayerStats(matches: Match[]) {
     .sort((a, b) => b.winRate - a.winRate || b.total - a.total);
 }
 
-async function SessionDetail({ date }: { date: string }) {
+async function SessionDetail({ params }: { params: Promise<{ date: string }> }) {
+  const [{ date: rawDate }, myName] = await Promise.all([params, getCurrentMemberName()]);
+  const date = decodeURIComponent(rawDate);
+
   let allMatches: Match[] = [];
   let sessionNames: Record<string, string> = {};
   try {
-    [allMatches, sessionNames] = await Promise.all([getMatches(), getSessionNames()]);
+    ({ matches: allMatches, sessionNames } = await getMatchesAndSessionNames());
   } catch {
     // 接続失敗時は空
   }
@@ -44,13 +46,18 @@ async function SessionDetail({ date }: { date: string }) {
 
   const matches = allMatches
     .filter((m) => m.date === date)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
 
   const playerStats = calcPlayerStats(matches);
 
   return (
     <>
-      <SessionNameEditor date={date} initialName={sessionName} />
+      <div>
+        <h1 className="text-2xl font-bold text-white">
+          {formatDateJa(date, "M月d日(E)の練習")}
+        </h1>
+        <SessionNameEditor date={date} initialName={sessionName} />
+      </div>
       <div className="flex gap-3 text-sm text-gray-500">
         <span>{matches.length}試合</span>
         <span>·</span>
@@ -65,14 +72,14 @@ async function SessionDetail({ date }: { date: string }) {
           </div>
           <div className="divide-y divide-gray-800">
             {playerStats.map((s, i) => (
-              <div key={s.name} className={`flex items-center gap-3 px-4 py-3 ${s.name === MY_NAME ? "bg-green-500/5" : ""}`}>
+              <div key={s.name} className={`flex items-center gap-3 px-4 py-3 ${s.name === myName ? "bg-green-500/5" : ""}`}>
                 <span className="text-gray-600 text-sm w-5 text-right">{i + 1}</span>
                 <div className="w-7 h-7 rounded-full bg-gray-700 flex items-center justify-center text-xs font-bold text-gray-300 shrink-0">
                   {s.name[0]}
                 </div>
-                <span className={`flex-1 text-sm font-medium ${s.name === MY_NAME ? "text-green-400" : "text-white"}`}>
+                <span className={`flex-1 text-sm font-medium ${s.name === myName ? "text-green-400" : "text-white"}`}>
                   {s.name}
-                  {s.name === MY_NAME && <span className="ml-1.5 text-xs bg-green-500/20 px-1.5 py-0.5 rounded-full">あなた</span>}
+                  {s.name === myName && <span className="ml-1.5 text-xs bg-green-500/20 px-1.5 py-0.5 rounded-full">あなた</span>}
                 </span>
                 <span className="text-xs text-gray-500">{s.wins}勝{s.losses}敗</span>
                 <div className="flex items-center gap-2 w-20">
@@ -96,8 +103,8 @@ async function SessionDetail({ date }: { date: string }) {
       <div className="space-y-2">
         {matches.map((m, i) => {
           const team1Won = m.score1 > m.score2;
-          const inTeam1 = m.team1.includes(MY_NAME);
-          const inTeam2 = m.team2.includes(MY_NAME);
+          const inTeam1 = m.team1.includes(myName);
+          const inTeam2 = m.team2.includes(myName);
           const myWon = (inTeam1 && team1Won) || (inTeam2 && !team1Won);
           return (
             <div key={m.id} className="bg-gray-900 rounded-xl p-4 border border-gray-800">
@@ -110,13 +117,16 @@ async function SessionDetail({ date }: { date: string }) {
                     </span>
                   )}
                 </div>
-                <Link
-                  href={`/matches/${m.id}/edit`}
-                  className="text-gray-600 hover:text-gray-400 transition-colors"
-                  title="編集"
-                >
-                  ✏️
-                </Link>
+                <div className="flex items-center gap-1">
+                  <Link
+                    href={`/matches/${m.id}/edit`}
+                    className="p-1 text-gray-500 hover:text-gray-300 transition-colors"
+                    title="編集"
+                  >
+                    ✏️
+                  </Link>
+                  <DeleteMatchButton matchId={m.id} />
+                </div>
               </div>
               <div className="flex items-center gap-3">
                 <div className={`flex-1 text-sm font-semibold ${team1Won && inTeam1 ? "text-green-400" : !team1Won && inTeam2 ? "text-green-400" : (inTeam1 || inTeam2) ? "text-red-400" : "text-white"}`}>
@@ -128,7 +138,7 @@ async function SessionDetail({ date }: { date: string }) {
                   <span className={`text-lg font-bold ${!team1Won ? "text-green-400" : "text-gray-400"}`}>{m.score2}</span>
                 </div>
                 <div className={`flex-1 text-sm font-semibold text-right ${!team1Won && inTeam2 ? "text-green-400" : team1Won && inTeam1 ? "text-red-400" : (inTeam1 || inTeam2) ? "text-red-400" : "text-white"}`}>
-                  {m.team2.join(" & ")}
+                  {m.team2.length > 0 ? m.team2.join(" & ") : <span className="text-gray-600 font-normal">相手未記録</span>}
                 </div>
               </div>
             </div>
@@ -139,26 +149,20 @@ async function SessionDetail({ date }: { date: string }) {
   );
 }
 
-export default async function SessionDetailPage({
+export default function SessionDetailPage({
   params,
 }: {
   params: Promise<{ date: string }>;
 }) {
-  const { date } = await params;
-  const decodedDate = decodeURIComponent(date);
-
   return (
     <div className="space-y-5">
       <div>
         <Link href="/sessions" className="text-sm text-gray-500 hover:text-gray-300 transition-colors">
           ← セッション一覧
         </Link>
-        <h1 className="text-2xl font-bold text-white mt-2">
-          {format(new Date(decodedDate), "M月d日(E)の練習", { locale: ja })}
-        </h1>
       </div>
       <Suspense fallback={<ListSkeleton count={3} />}>
-        <SessionDetail date={decodedDate} />
+        <SessionDetail params={params} />
       </Suspense>
     </div>
   );

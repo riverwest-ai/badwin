@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { DEFAULT_MY_NAME } from "@/lib/current-member";
 
 type LiffUser = {
   lineUserId: string;
@@ -11,6 +13,7 @@ type LiffUser = {
 
 type LiffContextType = {
   user: LiffUser | null;
+  myName: string;
   loading: boolean;
   isLiff: boolean;
   refresh: () => void;
@@ -18,6 +21,7 @@ type LiffContextType = {
 
 const LiffContext = createContext<LiffContextType>({
   user: null,
+  myName: DEFAULT_MY_NAME,
   loading: true,
   isLiff: false,
   refresh: () => {},
@@ -27,7 +31,13 @@ export function useLiff() {
   return useContext(LiffContext);
 }
 
+export function CurrentMemberName() {
+  const { myName } = useLiff();
+  return <>{myName}</>;
+}
+
 export default function LiffProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const [user, setUser] = useState<LiffUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [isLiff, setIsLiff] = useState(false);
@@ -51,8 +61,8 @@ export default function LiffProvider({ children }: { children: React.ReactNode }
         }
 
         const profile = await liff.getProfile();
-        // サーバーからメンバー名の紐付けを取得
-        const res = await fetch(`/api/line-users?lineUserId=${profile.userId}`);
+        // サーバーからメンバー名の紐付けを取得（未同期ならCookieも設定される）
+        const res = await fetch(`/api/line-users?lineUserId=${encodeURIComponent(profile.userId)}`);
         const data = await res.json();
 
         if (!cancelled) {
@@ -62,6 +72,9 @@ export default function LiffProvider({ children }: { children: React.ReactNode }
             pictureUrl: profile.pictureUrl,
             memberName: data.memberName ?? null,
           });
+          if (data.syncedCookie) {
+            router.refresh();
+          }
         }
       } catch {
         // LIFF初期化失敗（ブラウザ直アクセスなど）は無視
@@ -70,11 +83,26 @@ export default function LiffProvider({ children }: { children: React.ReactNode }
       }
     }
     init();
-    return () => { cancelled = true; };
-  }, [tick]);
+    return () => {
+      cancelled = true;
+    };
+  }, [tick, router]);
+
+  const myName = user?.memberName || DEFAULT_MY_NAME;
 
   return (
-    <LiffContext.Provider value={{ user, loading, isLiff, refresh: () => setTick((t) => t + 1) }}>
+    <LiffContext.Provider
+      value={{
+        user,
+        myName,
+        loading,
+        isLiff,
+        refresh: () => {
+          setTick((t) => t + 1);
+          router.refresh();
+        },
+      }}
+    >
       {children}
     </LiffContext.Provider>
   );

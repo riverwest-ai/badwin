@@ -19,11 +19,12 @@ export default function SessionNameEditor({
   async function save() {
     setSaving(true);
     try {
-      await fetch("/api/sessions", {
+      const res = await fetch("/api/sessions", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ date, name: input.trim() }),
       });
+      if (!res.ok) return;
       setName(input.trim());
       setEditing(false);
       router.refresh();
@@ -78,11 +79,11 @@ export default function SessionNameEditor({
           {name}
         </span>
       ) : (
-        <span className="text-sm text-gray-600 italic group-hover:text-gray-400 transition-colors">
-          名前を追加...
+        <span className="text-sm text-gray-500 group-hover:text-gray-300 transition-colors">
+          + セッション名を追加...
         </span>
       )}
-      <span className="text-xs opacity-0 group-hover:opacity-100 transition-opacity">✏️</span>
+      <span className="text-xs opacity-60 group-hover:opacity-100 transition-opacity">✏️</span>
     </button>
   );
 }

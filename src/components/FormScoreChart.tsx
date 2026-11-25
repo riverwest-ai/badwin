@@ -2,8 +2,7 @@
 
 import { useRef, useState } from "react";
 import { FormScorePoint } from "@/lib/stats";
-import { format } from "date-fns";
-import { ja } from "date-fns/locale";
+import { formatDateJa } from "@/lib/date";
 
 const W = 640;
 const H = 220;
@@ -62,7 +61,7 @@ export default function FormScoreChart({ points }: { points: FormScorePoint[] })
           }}
         >
           <div className="text-gray-400">
-            {format(new Date(hovered.date), "M月d日(E)", { locale: ja })} · {hovered.n}試合目
+            {formatDateJa(hovered.date, "M月d日(E)")} · {hovered.n}試合目
           </div>
           <div className="font-bold text-white mt-0.5">
             {hovered.score}
@@ -109,10 +108,10 @@ export default function FormScoreChart({ points }: { points: FormScorePoint[] })
         <circle cx={x(points.length - 1)} cy={y(last.score)} r="3.5" fill="#4ade80" stroke="#030712" strokeWidth="1.5" />
 
         <text x={PAD.left} y={H - 6} fontSize="10" fill="#6b7280">
-          {format(new Date(points[0].date), "yyyy/M/d")}
+          {formatDateJa(points[0].date, "yyyy/M/d")}
         </text>
         <text x={W - PAD.right} y={H - 6} textAnchor="end" fontSize="10" fill="#6b7280">
-          {format(new Date(last.date), "yyyy/M/d")}
+          {formatDateJa(last.date, "yyyy/M/d")}
         </text>
       </svg>
     </div>
