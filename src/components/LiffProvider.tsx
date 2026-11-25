@@ -14,14 +14,18 @@ type LiffUser = {
 type LiffContextType = {
   user: LiffUser | null;
   myName: string;
+  liffId: string;
   loading: boolean;
   isLiff: boolean;
   refresh: () => void;
 };
 
+const BUILD_LIFF_ID = process.env.NEXT_PUBLIC_LIFF_ID ?? "";
+
 const LiffContext = createContext<LiffContextType>({
   user: null,
   myName: DEFAULT_MY_NAME,
+  liffId: BUILD_LIFF_ID,
   loading: true,
   isLiff: false,
   refresh: () => {},
@@ -39,6 +43,7 @@ export function CurrentMemberName() {
 export default function LiffProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<LiffUser | null>(null);
+  const [liffId, setLiffId] = useState(BUILD_LIFF_ID);
   const [loading, setLoading] = useState(true);
   const [isLiff, setIsLiff] = useState(false);
   const [tick, setTick] = useState(0);
@@ -47,8 +52,22 @@ export default function LiffProvider({ children }: { children: React.ReactNode }
     let cancelled = false;
     async function init() {
       try {
+        let resolvedLiffId = BUILD_LIFF_ID;
+        if (!resolvedLiffId) {
+          const cfgRes = await fetch("/api/config");
+          if (cfgRes.ok) {
+            const cfg = await cfgRes.json();
+            resolvedLiffId = cfg.liffId ?? "";
+            if (!cancelled && resolvedLiffId) setLiffId(resolvedLiffId);
+          }
+        }
+        if (!resolvedLiffId) {
+          return;
+        }
+
         const { initLiff, liff } = await import("@/lib/liff-client");
-        await initLiff();
+        const ready = await initLiff(resolvedLiffId);
+        if (!ready) return;
 
         const inLiff = liff.isInClient();
         setIsLiff(inLiff);
@@ -95,6 +114,7 @@ export default function LiffProvider({ children }: { children: React.ReactNode }
       value={{
         user,
         myName,
+        liffId,
         loading,
         isLiff,
         refresh: () => {

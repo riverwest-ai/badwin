@@ -3,7 +3,12 @@ import { connection } from "next/server";
 import { Match, Member } from "./types";
 
 const SCOPES = ["https://www.googleapis.com/auth/spreadsheets"];
-const SPREADSHEET_ID = process.env.GOOGLE_SPREADSHEET_ID!;
+
+function getSpreadsheetId(): string {
+  const id = process.env.GOOGLE_SPREADSHEET_ID?.trim();
+  if (!id) throw new Error("GOOGLE_SPREADSHEET_ID is not set");
+  return id;
+}
 
 // Cloud Run の複数インスタンス間でも古いデータが長時間残らないよう短命(15秒)にしつつ、
 // タブ切り替えや連続遷移での Sheets API 往復をゼロにするインメモリキャッシュ
@@ -25,11 +30,15 @@ const lineUsersSlot: CacheSlot<Record<string, string>> = { expiresAt: 0 };
 
 function getSheets(): sheets_v4.Sheets {
   if (!cachedSheetsClient) {
-    const credentials = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_KEY!);
-    const googleAuth = new auth.GoogleAuth({
-      credentials,
-      scopes: SCOPES,
-    });
+    const rawKey = process.env.GOOGLE_SERVICE_ACCOUNT_KEY?.trim();
+    const googleAuth = rawKey
+      ? new auth.GoogleAuth({
+          credentials: JSON.parse(rawKey),
+          scopes: SCOPES,
+        })
+      : new auth.GoogleAuth({
+          scopes: SCOPES,
+        });
     cachedSheetsClient = sheets({ version: "v4", auth: googleAuth });
   }
   return cachedSheetsClient;
@@ -73,7 +82,7 @@ async function getSheetIdByTitle(title: string): Promise<number | null> {
     if (!cachedSheetIds) {
       const api = getSheets();
       const meta = await api.spreadsheets.get({
-        spreadsheetId: SPREADSHEET_ID,
+        spreadsheetId: getSpreadsheetId(),
         fields: "sheets.properties(sheetId,title)",
       });
       const map: Record<string, number> = {};
@@ -100,7 +109,7 @@ async function deleteRowOrClear(
   if (sheetId !== null) {
     try {
       await api.spreadsheets.batchUpdate({
-        spreadsheetId: SPREADSHEET_ID,
+        spreadsheetId: getSpreadsheetId(),
         requestBody: {
           requests: [
             {
@@ -122,7 +131,7 @@ async function deleteRowOrClear(
     }
   }
   await api.spreadsheets.values.clear({
-    spreadsheetId: SPREADSHEET_ID,
+    spreadsheetId: getSpreadsheetId(),
     range: `${sheetTitle}!${clearRangeCols.replace(/\{row\}/g, String(zeroBasedRowIndex + 1))}`,
   });
 }
@@ -162,7 +171,7 @@ function parseSessionRows(rows: string[][] | null | undefined): Record<string, s
 async function fetchMembersRaw(): Promise<Member[]> {
   const api = getSheets();
   const res = await api.spreadsheets.values.get({
-    spreadsheetId: SPREADSHEET_ID,
+    spreadsheetId: getSpreadsheetId(),
     range: "members!A2:B",
   });
   return parseMembersRows(res.data.values as string[][] | undefined);
@@ -177,7 +186,7 @@ export async function addMember(name: string): Promise<Member> {
   const api = getSheets();
   const id = crypto.randomUUID();
   await api.spreadsheets.values.append({
-    spreadsheetId: SPREADSHEET_ID,
+    spreadsheetId: getSpreadsheetId(),
     range: "members!A:B",
     valueInputOption: "RAW",
     requestBody: { values: [[id, name]] },
@@ -189,7 +198,7 @@ export async function addMember(name: string): Promise<Member> {
 export async function deleteMember(id: string): Promise<void> {
   const api = getSheets();
   const res = await api.spreadsheets.values.get({
-    spreadsheetId: SPREADSHEET_ID,
+    spreadsheetId: getSpreadsheetId(),
     range: "members!A:B",
   });
   const rows = res.data.values ?? [];
@@ -205,7 +214,7 @@ export async function deleteMember(id: string): Promise<void> {
 async function fetchMatchesRaw(): Promise<Match[]> {
   const api = getSheets();
   const res = await api.spreadsheets.values.get({
-    spreadsheetId: SPREADSHEET_ID,
+    spreadsheetId: getSpreadsheetId(),
     range: "matches!A2:I",
   });
   return parseMatchesRows(res.data.values as string[][] | undefined);
@@ -223,7 +232,7 @@ export async function addMatch(
   const id = crypto.randomUUID();
   const createdAt = new Date().toISOString();
   await api.spreadsheets.values.append({
-    spreadsheetId: SPREADSHEET_ID,
+    spreadsheetId: getSpreadsheetId(),
     range: "matches!A:I",
     valueInputOption: "RAW",
     requestBody: {
@@ -251,7 +260,7 @@ export async function updateMatch(
 ): Promise<void> {
   const api = getSheets();
   const res = await api.spreadsheets.values.get({
-    spreadsheetId: SPREADSHEET_ID,
+    spreadsheetId: getSpreadsheetId(),
     range: "matches!A:I",
   });
   const rows = res.data.values ?? [];
@@ -259,7 +268,7 @@ export async function updateMatch(
   if (rowIndex === -1) throw new Error("Match not found");
 
   await api.spreadsheets.values.update({
-    spreadsheetId: SPREADSHEET_ID,
+    spreadsheetId: getSpreadsheetId(),
     range: `matches!B${rowIndex + 1}:H${rowIndex + 1}`,
     valueInputOption: "RAW",
     requestBody: {
@@ -282,7 +291,7 @@ export async function updateMatch(
 export async function deleteMatch(id: string): Promise<void> {
   const api = getSheets();
   const res = await api.spreadsheets.values.get({
-    spreadsheetId: SPREADSHEET_ID,
+    spreadsheetId: getSpreadsheetId(),
     range: "matches!A:I",
   });
   const rows = res.data.values ?? [];
@@ -299,7 +308,7 @@ async function fetchSessionNamesRaw(): Promise<Record<string, string>> {
   try {
     const api = getSheets();
     const res = await api.spreadsheets.values.get({
-      spreadsheetId: SPREADSHEET_ID,
+      spreadsheetId: getSpreadsheetId(),
       range: "sessions!A2:B",
     });
     return parseSessionRows(res.data.values as string[][] | undefined);
@@ -316,7 +325,7 @@ export async function getSessionNames(): Promise<Record<string, string>> {
 export async function setSessionName(date: string, name: string): Promise<void> {
   const api = getSheets();
   const res = await api.spreadsheets.values.get({
-    spreadsheetId: SPREADSHEET_ID,
+    spreadsheetId: getSpreadsheetId(),
     range: "sessions!A:B",
   });
   const rows = res.data.values ?? [];
@@ -324,14 +333,14 @@ export async function setSessionName(date: string, name: string): Promise<void> 
 
   if (rowIndex === -1) {
     await api.spreadsheets.values.append({
-      spreadsheetId: SPREADSHEET_ID,
+      spreadsheetId: getSpreadsheetId(),
       range: "sessions!A:B",
       valueInputOption: "RAW",
       requestBody: { values: [[date, name]] },
     });
   } else {
     await api.spreadsheets.values.update({
-      spreadsheetId: SPREADSHEET_ID,
+      spreadsheetId: getSpreadsheetId(),
       range: `sessions!A${rowIndex + 1}:B${rowIndex + 1}`,
       valueInputOption: "RAW",
       requestBody: { values: [[date, name]] },
@@ -364,7 +373,7 @@ export async function getMatchesAndMembers(): Promise<{
   const batchPromise = (async () => {
     const api = getSheets();
     const res = await api.spreadsheets.values.batchGet({
-      spreadsheetId: SPREADSHEET_ID,
+      spreadsheetId: getSpreadsheetId(),
       ranges: ["matches!A2:I", "members!A2:B"],
     });
     const valueRanges = res.data.valueRanges ?? [];
@@ -405,7 +414,7 @@ export async function getMatchesAndSessionNames(): Promise<{
   try {
     const api = getSheets();
     const res = await api.spreadsheets.values.batchGet({
-      spreadsheetId: SPREADSHEET_ID,
+      spreadsheetId: getSpreadsheetId(),
       ranges: ["matches!A2:I", "sessions!A2:B"],
     });
     const valueRanges = res.data.valueRanges ?? [];
@@ -427,7 +436,7 @@ export async function getMatchesAndSessionNames(): Promise<{
 async function fetchLineUsersMap(): Promise<Record<string, string>> {
   const api = getSheets();
   const res = await api.spreadsheets.values.get({
-    spreadsheetId: SPREADSHEET_ID,
+    spreadsheetId: getSpreadsheetId(),
     range: "line_users!A2:C",
   });
   const map: Record<string, string> = {};
@@ -451,7 +460,7 @@ export async function upsertLineUser(
 ): Promise<void> {
   const api = getSheets();
   const res = await api.spreadsheets.values.get({
-    spreadsheetId: SPREADSHEET_ID,
+    spreadsheetId: getSpreadsheetId(),
     range: "line_users!A:C",
   });
   const rows = res.data.values ?? [];
@@ -459,14 +468,14 @@ export async function upsertLineUser(
 
   if (rowIndex === -1) {
     await api.spreadsheets.values.append({
-      spreadsheetId: SPREADSHEET_ID,
+      spreadsheetId: getSpreadsheetId(),
       range: "line_users!A:C",
       valueInputOption: "RAW",
       requestBody: { values: [[lineUserId, memberName, displayName]] },
     });
   } else {
     await api.spreadsheets.values.update({
-      spreadsheetId: SPREADSHEET_ID,
+      spreadsheetId: getSpreadsheetId(),
       range: `line_users!A${rowIndex + 1}:C${rowIndex + 1}`,
       valueInputOption: "RAW",
       requestBody: { values: [[lineUserId, memberName, displayName]] },

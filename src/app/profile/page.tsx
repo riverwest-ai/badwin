@@ -7,7 +7,7 @@ import Image from "next/image";
 type Member = { id: string; name: string };
 
 export default function ProfilePage() {
-  const { user, loading, isLiff, refresh } = useLiff();
+  const { user, loading, isLiff, liffId, refresh } = useLiff();
   const [members, setMembers] = useState<Member[]>([]);
   const [selected, setSelected] = useState("");
   const [saving, setSaving] = useState(false);
@@ -60,12 +60,14 @@ export default function ProfilePage() {
           <p className="text-gray-500 text-sm">
             このページはLINEアプリ内から開くことでLINEアカウントと連携できます。
           </p>
-          <div className="bg-gray-800 rounded-xl p-4 text-left">
-            <p className="text-xs text-gray-400 mb-1">LINEで開くURL</p>
-            <p className="text-green-400 text-sm font-mono break-all">
-              https://liff.line.me/{process.env.NEXT_PUBLIC_LIFF_ID}
-            </p>
-          </div>
+          {liffId && (
+            <div className="bg-gray-800 rounded-xl p-4 text-left">
+              <p className="text-xs text-gray-400 mb-1">LINEで開くURL</p>
+              <p className="text-green-400 text-sm font-mono break-all">
+                https://liff.line.me/{liffId}
+              </p>
+            </div>
+          )}
         </div>
       </div>
     );
