@@ -7,10 +7,12 @@ import MatchForm from "@/components/MatchForm";
 export default function EditMatchForm({
   match,
   members,
+  recentMatches = [],
   initialMyName = DEFAULT_MY_NAME,
 }: {
   match: Match;
   members: Member[];
+  recentMatches?: Match[];
   initialMyName?: string;
 }) {
   return (
@@ -18,6 +20,7 @@ export default function EditMatchForm({
       mode="edit"
       match={match}
       members={members}
+      recentMatches={recentMatches}
       initialMyName={initialMyName}
     />
   );

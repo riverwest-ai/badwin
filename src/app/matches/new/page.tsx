@@ -16,7 +16,7 @@ async function NewMatchContent() {
     // 接続失敗時は空配列
   }
 
-  const recentMatches = [...matches].sort(compareMatchesDesc).slice(0, 30);
+  const recentMatches = [...matches].sort(compareMatchesDesc);
 
   return (
     <MatchForm
@@ -30,10 +30,10 @@ async function NewMatchContent() {
 
 export default function NewMatchPage() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold text-white">試合を記録する</h1>
-        <p className="text-gray-500 text-sm mt-1">今日の戦績を残そう</p>
+        <p className="text-gray-500 text-sm mt-1">スコアだけ3秒で記録 · メンバーはあとから一括入力もOK</p>
       </div>
       <Suspense fallback={<CardSkeleton />}>
         <NewMatchContent />

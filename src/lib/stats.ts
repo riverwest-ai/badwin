@@ -286,3 +286,164 @@ export function calcAchievements(myMatches: MyMatch[]): Achievement[] {
 
   return results.sort((a, b) => Number(b.earned) - Number(a.earned));
 }
+
+// --- 相性分析（パートナー相性・個人別対戦相性・相手ペア別相性） ---
+
+export type ChemistryEntry = {
+  name: string;
+  wins: number;
+  losses: number;
+  total: number;
+  winRate: number;
+  avgMargin: number; // 1試合あたりの平均点差（小数1桁）
+  recent: boolean[]; // 直近最大5試合の勝敗（古い→新しい）
+  asPartnerWinRate?: number | null; // 個人相手タブで「組んだ時は何%か」を併記するため
+  asOpponentWinRate?: number | null; // パートナータブで「敵に回した時は何%か」を併記するため
+};
+
+export type ChemistryStats = {
+  partners: ChemistryEntry[];
+  opponentsIndividual: ChemistryEntry[];
+  opponentPairs: ChemistryEntry[];
+  bestPartner: ChemistryEntry | null;
+  bestOpponent: ChemistryEntry | null;
+  rivalOpponent: ChemistryEntry | null;
+  minGamesForHighlight: number;
+};
+
+type RawAccumulator = {
+  wins: number;
+  total: number;
+  sumMargin: number;
+  recent: boolean[];
+};
+
+export function calcChemistryStats(
+  matches: Match[],
+  myName: string = MY_NAME
+): ChemistryStats {
+  const chron = [...matches]
+    .filter((m) => m.team1.includes(myName) || m.team2.includes(myName))
+    .sort((a, b) =>
+      a.date !== b.date
+        ? a.date.localeCompare(b.date)
+        : (a.createdAt ?? "").localeCompare(b.createdAt ?? "")
+    );
+
+  const partnerAcc: Record<string, RawAccumulator> = {};
+  const oppIndivAcc: Record<string, RawAccumulator> = {};
+  const oppPairAcc: Record<string, RawAccumulator> = {};
+
+  function pushAcc(
+    map: Record<string, RawAccumulator>,
+    key: string,
+    won: boolean,
+    margin: number
+  ) {
+    if (!map[key]) {
+      map[key] = { wins: 0, total: 0, sumMargin: 0, recent: [] };
+    }
+    map[key].total += 1;
+    if (won) map[key].wins += 1;
+    map[key].sumMargin += margin;
+    map[key].recent.push(won);
+  }
+
+  for (const m of chron) {
+    const inTeam1 = m.team1.includes(myName);
+    const myTeam = inTeam1 ? m.team1 : m.team2;
+    const oppTeam = inTeam1 ? m.team2 : m.team1;
+    const myScore = inTeam1 ? m.score1 : m.score2;
+    const oppScore = inTeam1 ? m.score2 : m.score1;
+    const margin = myScore - oppScore;
+    const won = myScore > oppScore;
+
+    const partner = myTeam.find((p) => p !== myName);
+    if (partner) {
+      pushAcc(partnerAcc, partner, won, margin);
+    }
+
+    for (const opp of oppTeam) {
+      pushAcc(oppIndivAcc, opp, won, margin);
+    }
+
+    if (oppTeam.length > 0) {
+      const pairKey = [...oppTeam]
+        .sort((a, b) => a.localeCompare(b, "ja"))
+        .join(" & ");
+      pushAcc(oppPairAcc, pairKey, won, margin);
+    }
+  }
+
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+
+  const toEntry = (name: string, acc: RawAccumulator): ChemistryEntry => ({
+    name,
+    wins: acc.wins,
+    losses: acc.total - acc.wins,
+    total: acc.total,
+    winRate: Math.round((acc.wins / acc.total) * 100),
+    avgMargin: round1(acc.sumMargin / acc.total),
+    recent: acc.recent.slice(-5),
+  });
+
+  const sortBestFirst = (a: ChemistryEntry, b: ChemistryEntry) =>
+    b.winRate - a.winRate || b.avgMargin - a.avgMargin || b.total - a.total;
+
+  const rawPartners = Object.entries(partnerAcc).map(([k, v]) => toEntry(k, v));
+  const rawOppIndiv = Object.entries(oppIndivAcc).map(([k, v]) => toEntry(k, v));
+  const opponentPairs = Object.entries(oppPairAcc)
+    .map(([k, v]) => toEntry(k, v))
+    .sort(sortBestFirst);
+
+  const partnerRateByName = new Map(rawPartners.map((p) => [p.name, p.winRate]));
+  const oppRateByName = new Map(rawOppIndiv.map((o) => [o.name, o.winRate]));
+
+  const partners = rawPartners
+    .map((p) => ({
+      ...p,
+      asOpponentWinRate: oppRateByName.get(p.name) ?? null,
+    }))
+    .sort(sortBestFirst);
+
+  const opponentsIndividual = rawOppIndiv
+    .map((o) => ({
+      ...o,
+      asPartnerWinRate: partnerRateByName.get(o.name) ?? null,
+    }))
+    .sort(sortBestFirst);
+
+  // ハイライト選出（2試合以上の相手がいれば2試合以上を優先し、1試合だけのノイズを防ぐ）
+  const hasMultiPartner = partners.some((p) => p.total >= 2);
+  const partnerPool = hasMultiPartner
+    ? partners.filter((p) => p.total >= 2)
+    : partners;
+  const bestPartner =
+    partnerPool.find((p) => p.wins > 0) ?? partnerPool[0] ?? null;
+
+  const hasMultiOpp = opponentsIndividual.some((o) => o.total >= 2);
+  const oppPool = hasMultiOpp
+    ? opponentsIndividual.filter((o) => o.total >= 2)
+    : opponentsIndividual;
+
+  const bestOpponent =
+    oppPool.find((o) => o.wins > 0 && o.winRate >= 50) ?? null;
+
+  const rivalCandidates = [...oppPool]
+    .filter((o) => o.losses > 0 && o.name !== bestOpponent?.name)
+    .sort(
+      (a, b) =>
+        a.winRate - b.winRate || a.avgMargin - b.avgMargin || b.total - a.total
+    );
+  const rivalOpponent = rivalCandidates[0] ?? null;
+
+  return {
+    partners,
+    opponentsIndividual,
+    opponentPairs,
+    bestPartner,
+    bestOpponent,
+    rivalOpponent,
+    minGamesForHighlight: hasMultiPartner || hasMultiOpp ? 2 : 1,
+  };
+}

@@ -9,9 +9,12 @@ import {
   calcMarginStats,
   calcMarginBuckets,
   calcAchievements,
+  calcChemistryStats,
   FORM_START,
 } from "@/lib/stats";
+import { isMatchIncomplete } from "@/lib/match-utils";
 import FormScoreChart from "@/components/FormScoreChart";
+import ChemistrySection from "@/components/ChemistrySection";
 import { StatsSkeleton, ListSkeleton } from "@/components/Skeleton";
 import { formatDateJa } from "@/lib/date";
 import { getCurrentMemberName } from "@/lib/current-member-server";
@@ -52,6 +55,8 @@ async function StatsContent() {
   const best = form.reduce((a, b) => (b.score > a.score ? b : a));
   const recent10 = calcRecentForm(my, 10);
   const streaks = calcStreaks(my);
+  const chemistry = calcChemistryStats(matches, myName);
+  const incompleteCount = matches.filter(isMatchIncomplete).length;
   const margin = calcMarginStats(my);
   const buckets = calcMarginBuckets(my);
   const maxBucket = Math.max(...buckets.map((b) => b.count), 1);
@@ -95,6 +100,13 @@ async function StatsContent() {
         />
         <Tile label="自己ベスト連勝" value={`${streaks.bestWin}連勝`} />
       </div>
+
+      {/* 相性・対戦分析 */}
+      <ChemistrySection
+        chemistry={chemistry}
+        mode="full"
+        incompleteCount={incompleteCount}
+      />
 
       {/* 点差分析 */}
       <div>

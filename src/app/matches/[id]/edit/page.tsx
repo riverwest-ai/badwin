@@ -15,7 +15,14 @@ async function EditMatchContent({ params }: { params: Promise<{ id: string }> })
   const match = matches.find((m) => m.id === id);
   if (!match) notFound();
 
-  return <EditMatchForm match={match} members={members} initialMyName={myName} />;
+  return (
+    <EditMatchForm
+      match={match}
+      members={members}
+      recentMatches={matches}
+      initialMyName={myName}
+    />
+  );
 }
 
 export default function EditMatchPage({

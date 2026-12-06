@@ -5,54 +5,109 @@ import Link from "next/link";
 import DeleteMatchButton from "./DeleteMatchButton";
 import { ListSkeleton } from "@/components/Skeleton";
 import { compareMatchesDesc, formatDateJa } from "@/lib/date";
+import { buildMatchOrderInDayMap, isMatchIncomplete } from "@/lib/match-utils";
 import { getCurrentMemberName } from "@/lib/current-member-server";
 
-function MatchRow({ match, myName }: { match: Match; myName: string }) {
+function MatchRow({
+  match,
+  myName,
+  gameNoInDay,
+}: {
+  match: Match;
+  myName: string;
+  gameNoInDay?: number;
+}) {
   const inTeam1 = match.team1.includes(myName);
   const inTeam2 = match.team2.includes(myName);
   const isMyMatch = inTeam1 || inTeam2;
 
-  const leftTeam = isMyMatch ? (inTeam1 ? match.team1 : match.team2) : match.team1;
-  const rightTeam = isMyMatch ? (inTeam1 ? match.team2 : match.team1) : match.team2;
-  const leftScore = isMyMatch ? (inTeam1 ? match.score1 : match.score2) : match.score1;
-  const rightScore = isMyMatch ? (inTeam1 ? match.score2 : match.score1) : match.score2;
+  const leftTeam = isMyMatch
+    ? inTeam1
+      ? match.team1
+      : match.team2
+    : match.team1;
+  const rightTeam = isMyMatch
+    ? inTeam1
+      ? match.team2
+      : match.team1
+    : match.team2;
+  const leftScore = isMyMatch
+    ? inTeam1
+      ? match.score1
+      : match.score2
+    : match.score1;
+  const rightScore = isMyMatch
+    ? inTeam1
+      ? match.score2
+      : match.score1
+    : match.score2;
   const leftWon = leftScore > rightScore;
+  const diff = leftScore - rightScore;
+  const incomplete = isMatchIncomplete(match);
+
+  const borderAccent = isMyMatch
+    ? leftWon
+      ? "border-l-4 border-l-green-500"
+      : "border-l-4 border-l-red-500"
+    : "border-l-4 border-l-gray-700";
 
   return (
-    <div className="bg-gray-900 rounded-xl p-4 border border-gray-800">
+    <div
+      className={`bg-gray-900 rounded-xl p-4 border border-gray-800 ${borderAccent}`}
+    >
       <div className="flex items-start justify-between">
-        <div className="flex-1">
-          <div className="flex items-center gap-2 mb-2">
-            <span className="text-xs text-gray-500">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-2 flex-wrap">
+            <span className="text-xs text-gray-400">
               {formatDateJa(match.date, "yyyy年M月d日(E)")}
             </span>
+            {gameNoInDay && (
+              <span className="text-[11px] text-gray-500">
+                第{gameNoInDay}試合
+              </span>
+            )}
             {isMyMatch && (
               <span
                 className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-                  leftWon ? "bg-green-500/20 text-green-400" : "bg-red-500/20 text-red-400"
+                  leftWon
+                    ? "bg-green-500/20 text-green-400"
+                    : "bg-red-500/20 text-red-400"
                 }`}
               >
-                {leftWon ? "WIN" : "LOSE"}
+                {leftWon ? `○ WIN (+${diff})` : `● LOSE (${diff})`}
               </span>
             )}
           </div>
           <div className="flex items-center gap-3">
-            <div className="flex-1 space-y-1">
-              <div className="text-sm font-semibold text-white">{leftTeam.join(" & ")}</div>
-              {rightTeam.length > 0 ? (
-                <div className="text-xs text-gray-500">vs {rightTeam.join(" & ")}</div>
+            <div className="flex-1 min-w-0 space-y-1">
+              <div className="text-sm font-semibold text-white truncate">
+                {leftTeam.join(" & ")}
+              </div>
+              {rightTeam.length > 0 && !incomplete ? (
+                <div className="text-xs text-gray-400">
+                  vs {rightTeam.join(" & ")}
+                </div>
               ) : (
-                <Link
-                  href={`/matches/${match.id}/edit`}
-                  className="inline-block text-xs text-amber-400/90 bg-amber-500/10 border border-amber-500/20 rounded-full px-2 py-0.5 hover:bg-amber-500/20 transition-colors"
-                >
-                  👤 相手を追加
-                </Link>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {rightTeam.length > 0 && (
+                    <span className="text-xs text-gray-400">
+                      vs {rightTeam.join(" & ")}
+                    </span>
+                  )}
+                  <Link
+                    href={`/matches/complete?date=${encodeURIComponent(
+                      match.date
+                    )}#match-${match.id}`}
+                    className="inline-block text-xs text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-full px-2 py-0.5 hover:bg-amber-500/20 transition-colors"
+                  >
+                    👤 メンバーを追加
+                  </Link>
+                </div>
               )}
             </div>
-            <div className="text-right">
+            <div className="text-right shrink-0">
               <span
-                className={`text-xl font-bold ${
+                className={`text-xl font-black ${
                   isMyMatch
                     ? leftWon
                       ? "text-green-400"
@@ -99,6 +154,8 @@ async function MatchList() {
     // 接続失敗時は空
   }
   const sorted = [...matches].sort(compareMatchesDesc);
+  const orderInDayMap = buildMatchOrderInDayMap(matches);
+  const incompleteCount = matches.filter(isMatchIncomplete).length;
 
   if (sorted.length === 0) {
     return (
@@ -109,8 +166,31 @@ async function MatchList() {
     );
   }
   return (
-    <div className="space-y-2">
-      {sorted.map((m) => <MatchRow key={m.id} match={m} myName={myName} />)}
+    <div className="space-y-3">
+      {incompleteCount > 0 && (
+        <Link
+          href="/matches/complete"
+          className="flex items-center justify-between gap-2 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 rounded-xl px-4 py-3 transition-colors"
+        >
+          <span className="text-xs sm:text-sm font-semibold text-amber-200">
+            👤 メンバー未入力の試合が <strong>{incompleteCount}件</strong>{" "}
+            あります
+          </span>
+          <span className="text-xs font-bold text-amber-300 shrink-0">
+            まとめて補完 →
+          </span>
+        </Link>
+      )}
+      <div className="space-y-2">
+        {sorted.map((m) => (
+          <MatchRow
+            key={m.id}
+            match={m}
+            myName={myName}
+            gameNoInDay={orderInDayMap[m.id]}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -122,7 +202,10 @@ export default function MatchesPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">試合履歴</h1>
         </div>
-        <Link href="/matches/new" className="px-4 py-2 bg-green-500 hover:bg-green-400 text-black font-semibold rounded-lg text-sm transition-colors">
+        <Link
+          href="/matches/new"
+          className="px-4 py-2 bg-green-500 hover:bg-green-400 text-black font-semibold rounded-lg text-sm transition-colors"
+        >
           + 記録
         </Link>
       </div>
