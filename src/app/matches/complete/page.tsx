@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { getMatchesAndMembers } from "@/lib/sheets";
 import { getCurrentMemberName } from "@/lib/current-member-server";
+import { todayJstString } from "@/lib/date";
 import { Match, Member } from "@/lib/types";
 import { ListSkeleton } from "@/components/Skeleton";
 import BatchCompleteClient from "@/components/BatchCompleteClient";
@@ -22,6 +23,7 @@ async function BatchCompleteContent({
   } catch {
     // 接続失敗時は空配列
   }
+  const todayJst = todayJstString();
 
   return (
     <BatchCompleteClient
@@ -29,6 +31,7 @@ async function BatchCompleteContent({
       initialMembers={members}
       initialMyName={myName}
       initialDate={sp.date}
+      todayJst={todayJst}
     />
   );
 }
@@ -51,7 +54,7 @@ export default function CompleteMatchesPage({
           メンバーをまとめて補完
         </h1>
         <p className="text-gray-500 text-sm mt-1">
-          ボタンをポンポン押すだけで、パートナー・対戦相手を連続入力できます
+          直近1週間の練習分から、ボタンをポンポン押してパートナー・対戦相手を入力できます
         </p>
       </div>
       <Suspense fallback={<ListSkeleton count={3} />}>

@@ -4,17 +4,24 @@ import { Match } from "@/lib/types";
 import Link from "next/link";
 import DeleteMatchButton from "./DeleteMatchButton";
 import { ListSkeleton } from "@/components/Skeleton";
-import { compareMatchesDesc, formatDateJa } from "@/lib/date";
-import { buildMatchOrderInDayMap, isMatchIncomplete } from "@/lib/match-utils";
+import { compareMatchesDesc, formatDateJa, todayJstString } from "@/lib/date";
+import {
+  buildMatchOrderInDayMap,
+  isCompletableMatch,
+  isMatchIncomplete,
+  isWithinCompletionWindow,
+} from "@/lib/match-utils";
 import { getCurrentMemberName } from "@/lib/current-member-server";
 
 function MatchRow({
   match,
   myName,
+  todayJst,
   gameNoInDay,
 }: {
   match: Match;
   myName: string;
+  todayJst: string;
   gameNoInDay?: number;
 }) {
   const inTeam1 = match.team1.includes(myName);
@@ -44,6 +51,8 @@ function MatchRow({
   const leftWon = leftScore > rightScore;
   const diff = leftScore - rightScore;
   const incomplete = isMatchIncomplete(match);
+  const canPromptComplete =
+    incomplete && isWithinCompletionWindow(match.date, todayJst);
 
   const borderAccent = isMyMatch
     ? leftWon
@@ -83,11 +92,7 @@ function MatchRow({
               <div className="text-sm font-semibold text-white truncate">
                 {leftTeam.join(" & ")}
               </div>
-              {rightTeam.length > 0 && !incomplete ? (
-                <div className="text-xs text-gray-400">
-                  vs {rightTeam.join(" & ")}
-                </div>
-              ) : (
+              {canPromptComplete ? (
                 <div className="flex items-center gap-2 flex-wrap">
                   {rightTeam.length > 0 && (
                     <span className="text-xs text-gray-400">
@@ -103,6 +108,12 @@ function MatchRow({
                     👤 メンバーを追加
                   </Link>
                 </div>
+              ) : rightTeam.length > 0 ? (
+                <div className="text-xs text-gray-400">
+                  vs {rightTeam.join(" & ")}
+                </div>
+              ) : (
+                <div className="text-xs text-gray-600">相手未記録</div>
               )}
             </div>
             <div className="text-right shrink-0">
@@ -153,9 +164,12 @@ async function MatchList() {
   } catch {
     // 接続失敗時は空
   }
+  const today = todayJstString();
   const sorted = [...matches].sort(compareMatchesDesc);
   const orderInDayMap = buildMatchOrderInDayMap(matches);
-  const incompleteCount = matches.filter(isMatchIncomplete).length;
+  const completableCount = matches.filter((m) =>
+    isCompletableMatch(m, today)
+  ).length;
 
   if (sorted.length === 0) {
     return (
@@ -167,14 +181,14 @@ async function MatchList() {
   }
   return (
     <div className="space-y-3">
-      {incompleteCount > 0 && (
+      {completableCount > 0 && (
         <Link
           href="/matches/complete"
           className="flex items-center justify-between gap-2 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 rounded-xl px-4 py-3 transition-colors"
         >
           <span className="text-xs sm:text-sm font-semibold text-amber-200">
-            👤 メンバー未入力の試合が <strong>{incompleteCount}件</strong>{" "}
-            あります
+            👤 直近1週間でメンバー未入力の試合が{" "}
+            <strong>{completableCount}件</strong> あります
           </span>
           <span className="text-xs font-bold text-amber-300 shrink-0">
             まとめて補完 →
@@ -187,6 +201,7 @@ async function MatchList() {
             key={m.id}
             match={m}
             myName={myName}
+            todayJst={today}
             gameNoInDay={orderInDayMap[m.id]}
           />
         ))}

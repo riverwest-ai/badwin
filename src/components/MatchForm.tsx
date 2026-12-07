@@ -8,6 +8,7 @@ import { useLiff } from "@/components/LiffProvider";
 import { compareMatchesDesc, todayJstString } from "@/lib/date";
 import {
   isMatchIncomplete,
+  isWithinCompletionWindow,
   partitionMembersForDate,
   rotateDoublesQuartet,
 } from "@/lib/match-utils";
@@ -172,8 +173,11 @@ export default function MatchForm(props: MatchFormProps) {
     [localMatches, date]
   );
   const incompleteOnDateCount = useMemo(
-    () => sameDateMatches.filter(isMatchIncomplete).length,
-    [sameDateMatches]
+    () =>
+      isWithinCompletionWindow(date, todayJstString())
+        ? sameDateMatches.filter(isMatchIncomplete).length
+        : 0,
+    [sameDateMatches, date]
   );
 
   const hasAnyOtherPlayer = Boolean(team1p2 || team2p1 || team2p2);

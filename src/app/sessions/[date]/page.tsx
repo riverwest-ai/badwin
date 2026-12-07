@@ -6,9 +6,12 @@ import { ListSkeleton } from "@/components/Skeleton";
 import SessionNameEditor from "@/components/SessionNameEditor";
 import ChemistrySection from "@/components/ChemistrySection";
 import DeleteMatchButton from "@/app/matches/DeleteMatchButton";
-import { formatDateJa } from "@/lib/date";
+import { formatDateJa, todayJstString } from "@/lib/date";
 import { calcChemistryStats } from "@/lib/stats";
-import { isMatchIncomplete } from "@/lib/match-utils";
+import {
+  isMatchIncomplete,
+  isWithinCompletionWindow,
+} from "@/lib/match-utils";
 import { getCurrentMemberName } from "@/lib/current-member-server";
 
 function calcPlayerStats(matches: Match[]) {
@@ -58,6 +61,8 @@ async function SessionDetail({
   } catch {
     // 接続失敗時は空
   }
+  const today = todayJstString();
+  const withinWindow = isWithinCompletionWindow(date, today);
   const sessionName = sessionNames[date] ?? "";
 
   const matches = allMatches
@@ -69,7 +74,9 @@ async function SessionDetail({
   const hasDayChemistry =
     dayChemistry.partners.length > 0 ||
     dayChemistry.opponentsIndividual.length > 0;
-  const incompleteCount = matches.filter(isMatchIncomplete).length;
+  const incompleteCount = withinWindow
+    ? matches.filter(isMatchIncomplete).length
+    : 0;
 
   return (
     <>
@@ -190,7 +197,7 @@ async function SessionDetail({
             : inTeam2
             ? m.score2 - m.score1
             : 0;
-          const incomplete = isMatchIncomplete(m);
+          const incomplete = withinWindow && isMatchIncomplete(m);
 
           const borderAccent = isMyMatch
             ? myWon
@@ -261,7 +268,7 @@ async function SessionDetail({
                 >
                   {m.team2.length > 0 ? (
                     m.team2.join(" & ")
-                  ) : (
+                  ) : withinWindow ? (
                     <Link
                       href={`/matches/complete?date=${encodeURIComponent(
                         date
@@ -270,6 +277,10 @@ async function SessionDetail({
                     >
                       👤 相手を入力
                     </Link>
+                  ) : (
+                    <span className="text-xs text-gray-600 font-normal">
+                      相手未記録
+                    </span>
                   )}
                 </div>
               </div>

@@ -205,7 +205,7 @@ export default function ChemistrySection({
             href="/matches/complete"
             className="inline-block text-xs font-bold text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 rounded-xl px-3.5 py-2 transition-colors"
           >
-            👤 未入力の試合（{incompleteCount}件）にメンバーを入れる →
+            👤 直近1週間の未入力試合（{incompleteCount}件）にメンバーを入れる →
           </Link>
         )}
       </div>

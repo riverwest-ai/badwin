@@ -12,11 +12,11 @@ import {
   calcChemistryStats,
   FORM_START,
 } from "@/lib/stats";
-import { isMatchIncomplete } from "@/lib/match-utils";
+import { isCompletableMatch } from "@/lib/match-utils";
 import FormScoreChart from "@/components/FormScoreChart";
 import ChemistrySection from "@/components/ChemistrySection";
 import { StatsSkeleton, ListSkeleton } from "@/components/Skeleton";
-import { formatDateJa } from "@/lib/date";
+import { formatDateJa, todayJstString } from "@/lib/date";
 import { getCurrentMemberName } from "@/lib/current-member-server";
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -38,6 +38,7 @@ async function StatsContent() {
     // 接続失敗時は空配列
   }
 
+  const today = todayJstString();
   const my = toMyMatches(matches, myName);
 
   if (my.length === 0) {
@@ -56,7 +57,9 @@ async function StatsContent() {
   const recent10 = calcRecentForm(my, 10);
   const streaks = calcStreaks(my);
   const chemistry = calcChemistryStats(matches, myName);
-  const incompleteCount = matches.filter(isMatchIncomplete).length;
+  const incompleteCount = matches.filter((m) =>
+    isCompletableMatch(m, today)
+  ).length;
   const margin = calcMarginStats(my);
   const buckets = calcMarginBuckets(my);
   const maxBucket = Math.max(...buckets.map((b) => b.count), 1);

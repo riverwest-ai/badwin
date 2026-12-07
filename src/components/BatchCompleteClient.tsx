@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Match, Member } from "@/lib/types";
 import { useLiff } from "@/components/LiffProvider";
-import { formatDateJa } from "@/lib/date";
+import { formatDateJa, todayJstString } from "@/lib/date";
 import {
   buildMatchOrderInDayMap,
+  isCompletableMatch,
   isMatchIncomplete,
+  isWithinCompletionWindow,
   partitionMembersForDate,
   rotateDoublesQuartet,
   sortMatchesChronological,
@@ -55,15 +57,18 @@ export default function BatchCompleteClient({
   initialMembers,
   initialMyName,
   initialDate,
+  todayJst: initialTodayJst,
 }: {
   initialMatches: Match[];
   initialMembers: Member[];
   initialMyName: string;
   initialDate?: string;
+  todayJst?: string;
 }) {
   const router = useRouter();
   const { myName: liffMyName } = useLiff();
   const effectiveMyName = liffMyName || initialMyName;
+  const todayJst = initialTodayJst ?? todayJstString();
 
   const [localMatches, setLocalMatches] = useState<Match[]>(initialMatches);
   const [extraMembers, setExtraMembers] = useState<Member[]>([]);
@@ -71,11 +76,17 @@ export default function BatchCompleteClient({
   const [error, setError] = useState("");
   const [justSavedIds, setJustSavedIds] = useState<Set<string>>(new Set());
 
-  // 利用可能な練習日リスト（新しい順）
+  // 補完対象となる過去1週間以内の練習日リスト（新しい順）
   const sessionDates = useMemo(() => {
-    const dates = Array.from(new Set(localMatches.map((m) => m.date)));
+    const dates = Array.from(
+      new Set(
+        localMatches
+          .filter((m) => isWithinCompletionWindow(m.date, todayJst))
+          .map((m) => m.date)
+      )
+    );
     return dates.sort((a, b) => b.localeCompare(a));
-  }, [localMatches]);
+  }, [localMatches, todayJst]);
 
   // 初期表示する練習日を決定
   const defaultScope = useMemo(() => {
@@ -95,17 +106,25 @@ export default function BatchCompleteClient({
     [localMatches]
   );
 
-  // 表示対象の試合リスト（単一日の場合は第1試合→第N試合の時系列順）
+  // 表示対象の試合リスト（過去1週間以内のみ。単一日の場合は第1試合→第N試合の時系列順）
   const visibleMatches = useMemo(() => {
     if (selectedScope === "all") {
       return sortMatchesChronological(
-        localMatches.filter((m) => isMatchIncomplete(m) || justSavedIds.has(m.id))
+        localMatches.filter(
+          (m) =>
+            isWithinCompletionWindow(m.date, todayJst) &&
+            (isMatchIncomplete(m) || justSavedIds.has(m.id))
+        )
       );
     }
     return sortMatchesChronological(
-      localMatches.filter((m) => m.date === selectedScope)
+      localMatches.filter(
+        (m) =>
+          m.date === selectedScope &&
+          isWithinCompletionWindow(m.date, todayJst)
+      )
     );
-  }, [localMatches, selectedScope, justSavedIds]);
+  }, [localMatches, selectedScope, justSavedIds, todayJst]);
 
   const firstIncompleteId = useMemo(
     () => visibleMatches.find((m) => isMatchIncomplete(m))?.id ?? null,
@@ -310,53 +329,58 @@ export default function BatchCompleteClient({
     return Array.from(map.values());
   }, [initialMembers, extraMembers, effectiveMyName]);
 
-  const totalIncompleteAll = useMemo(
-    () => localMatches.filter(isMatchIncomplete).length,
-    [localMatches]
+  const totalIncompleteWindow = useMemo(
+    () => localMatches.filter((m) => isCompletableMatch(m, todayJst)).length,
+    [localMatches, todayJst]
   );
 
   const incompleteByDate = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const m of localMatches) {
-      if (isMatchIncomplete(m)) {
+      if (isCompletableMatch(m, todayJst)) {
         counts[m.date] = (counts[m.date] ?? 0) + 1;
       }
     }
     return counts;
-  }, [localMatches]);
+  }, [localMatches, todayJst]);
 
-  // タブに出す日付（未入力がある日 + 現在選択中の日 + 直近2回分）
-  const pillDates = useMemo(() => {
-    const set = new Set<string>();
-    for (const d of sessionDates.slice(0, 3)) set.add(d);
-    for (const d of Object.keys(incompleteByDate)) set.add(d);
-    if (selectedScope !== "all" && sessionDates.includes(selectedScope)) {
-      set.add(selectedScope);
-    }
-    return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [sessionDates, incompleteByDate, selectedScope]);
+  // タブに出す日付（過去1週間以内の練習日のみ）
+  const pillDates = sessionDates;
 
   const completedInView = visibleMatches.filter((m) => !isMatchIncomplete(m)).length;
   const remainingInView = visibleMatches.length - completedInView;
 
-  if (localMatches.length === 0) {
+  if (sessionDates.length === 0) {
     return (
-      <div className="text-center py-16 text-gray-500 space-y-3">
-        <div className="text-4xl">🏸</div>
-        <p>まだ試合の記録がありません</p>
-        <Link
-          href="/matches/new"
-          className="inline-block px-5 py-2.5 rounded-xl bg-green-500 text-black font-bold text-sm"
-        >
-          試合を記録する
-        </Link>
+      <div className="text-center py-14 text-gray-400 space-y-3 bg-gray-900/60 rounded-2xl border border-gray-800 px-4">
+        <div className="text-4xl">📅</div>
+        <p className="font-semibold text-white">
+          直近1週間の補完対象はありません
+        </p>
+        <p className="text-xs text-gray-500">
+          覚えているうちにサッと入力できるよう、過去1週間以内の試合のみここに表示されます。
+        </p>
+        <div className="flex items-center justify-center gap-2 pt-1">
+          <Link
+            href="/matches/new"
+            className="inline-block px-4 py-2.5 rounded-xl bg-green-500 text-black font-bold text-xs"
+          >
+            試合を記録する
+          </Link>
+          <Link
+            href="/"
+            className="inline-block px-4 py-2.5 rounded-xl bg-gray-800 border border-gray-700 text-gray-200 font-semibold text-xs"
+          >
+            ホームへ戻る
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
-      {/* 練習日切り替えピル */}
+      {/* 練習日切り替えピル（過去1週間分） */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
         {pillDates.map((d) => {
           const rem = incompleteByDate[d] ?? 0;
@@ -390,7 +414,7 @@ export default function BatchCompleteClient({
             </button>
           );
         })}
-        {totalIncompleteAll > 0 && (
+        {pillDates.length > 1 && totalIncompleteWindow > 0 && (
           <button
             type="button"
             onClick={() => {
@@ -403,7 +427,7 @@ export default function BatchCompleteClient({
                 : "bg-gray-900 border-gray-800 text-gray-400 hover:border-gray-700"
             }`}
           >
-            すべての未入力 ({totalIncompleteAll})
+            直近1週間の未入力 ({totalIncompleteWindow})
           </button>
         )}
       </div>
@@ -414,7 +438,7 @@ export default function BatchCompleteClient({
           <div className="flex items-center justify-between text-xs">
             <span className="text-gray-300 font-semibold">
               {selectedScope === "all"
-                ? "未入力の試合"
+                ? "直近1週間の未入力試合"
                 : `${formatDateJa(selectedScope, "M月d日(E)")}の入力進捗`}
             </span>
             <span className="font-bold text-green-400">
@@ -440,11 +464,11 @@ export default function BatchCompleteClient({
           <div className="text-3xl">🎉</div>
           <div className="font-bold text-white">
             {selectedScope === "all"
-              ? "すべての試合のメンバー入力が完了しています！"
+              ? "直近1週間のメンバー入力はすべて完了しています！"
               : `${formatDateJa(selectedScope, "M月d日(E)")}のメンバー入力はすべて完了です！`}
           </div>
           <p className="text-xs text-gray-400">
-            ペア別・対戦相手別の勝率にも反映されました。下のカードをタップすると再編集もできます。
+            ペア相性・対戦相手別の勝率にも反映されました。下のカードをタップすると再編集もできます。
           </p>
           <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
             <Link

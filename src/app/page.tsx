@@ -18,7 +18,9 @@ import {
 } from "@/lib/date";
 import {
   buildMatchOrderInDayMap,
+  isCompletableMatch,
   isMatchIncomplete,
+  isWithinCompletionWindow,
   sortMatchesChronological,
 } from "@/lib/match-utils";
 import { getCurrentMemberName } from "@/lib/current-member-server";
@@ -250,10 +252,12 @@ function LatestSessionCard({
 function MatchCard({
   match,
   myName,
+  todayJst,
   gameNoInDay,
 }: {
   match: Match;
   myName: string;
+  todayJst: string;
   gameNoInDay?: number;
 }) {
   const inTeam1 = match.team1.includes(myName);
@@ -283,6 +287,8 @@ function MatchCard({
   const leftWon = leftScore > rightScore;
   const diff = leftScore - rightScore;
   const incomplete = isMatchIncomplete(match);
+  const canPromptComplete =
+    incomplete && isWithinCompletionWindow(match.date, todayJst);
 
   const borderAccent = isMyMatch
     ? leftWon
@@ -323,11 +329,7 @@ function MatchCard({
             {leftTeam.join(" & ")}
           </div>
           <div className="mt-0.5">
-            {rightTeam.length > 0 && !incomplete ? (
-              <span className="text-gray-400 text-xs">
-                vs {rightTeam.join(" & ")}
-              </span>
-            ) : (
+            {canPromptComplete ? (
               <div className="flex items-center gap-2 flex-wrap">
                 {rightTeam.length > 0 && (
                   <span className="text-gray-400 text-xs">
@@ -343,6 +345,12 @@ function MatchCard({
                   👤 メンバー補完
                 </Link>
               </div>
+            ) : rightTeam.length > 0 ? (
+              <span className="text-gray-400 text-xs">
+                vs {rightTeam.join(" & ")}
+              </span>
+            ) : (
+              <span className="text-gray-600 text-xs">相手未記録</span>
             )}
           </div>
         </div>
@@ -399,11 +407,15 @@ async function DashboardContent() {
     ? myMatchesRaw.filter((m) => m.date === latestSessionDate)
     : [];
 
-  const incompleteOnLatest = latestSessionDate
-    ? matches.filter((m) => m.date === latestSessionDate && isMatchIncomplete(m))
-        .length
-    : 0;
-  const totalIncomplete = matches.filter(isMatchIncomplete).length;
+  const incompleteOnLatest =
+    latestSessionDate && isWithinCompletionWindow(latestSessionDate, today)
+      ? matches.filter(
+          (m) => m.date === latestSessionDate && isMatchIncomplete(m)
+        ).length
+      : 0;
+  const totalCompletableWindow = matches.filter((m) =>
+    isCompletableMatch(m, today)
+  ).length;
 
   const stats = calcStats(matches, myName);
   const chemistry = calcChemistryStats(matches, myName);
@@ -429,15 +441,16 @@ async function DashboardContent() {
         />
       )}
 
-      {/* 直近セッション以外に残っている未入力試合があれば通知 */}
-      {totalIncomplete > incompleteOnLatest && (
+      {/* 直近1週間以内の他セッションに残っている未入力試合があれば通知 */}
+      {totalCompletableWindow > incompleteOnLatest && (
         <Link
           href="/matches/complete"
           className="flex items-center justify-between gap-2 bg-gray-900 hover:bg-gray-800/80 border border-amber-500/30 rounded-xl px-4 py-3 transition-colors"
         >
           <span className="text-xs text-amber-200">
-            👤 過去の練習にも未入力の試合が{" "}
-            <strong>{totalIncomplete - incompleteOnLatest}件</strong> あります
+            👤 直近1週間の練習にも未入力の試合が{" "}
+            <strong>{totalCompletableWindow - incompleteOnLatest}件</strong>{" "}
+            あります
           </span>
           <span className="text-xs font-bold text-amber-300 shrink-0">
             まとめて補完 →
@@ -504,7 +517,7 @@ async function DashboardContent() {
         <ChemistrySection
           chemistry={chemistry}
           mode="compact"
-          incompleteCount={totalIncomplete}
+          incompleteCount={totalCompletableWindow}
         />
       )}
 
@@ -528,6 +541,7 @@ async function DashboardContent() {
                 key={m.id}
                 match={m}
                 myName={myName}
+                todayJst={today}
                 gameNoInDay={orderInDayMap[m.id]}
               />
             ))}

@@ -1,7 +1,29 @@
+import { differenceInCalendarDays, parseISO } from "date-fns";
 import { Match, Member } from "./types";
 
+/** あとからメンバー入力を促す対象期間（当日を含め過去7日間） */
+export const COMPLETION_WINDOW_DAYS = 7;
+
 /**
- * メンバーが未入力（あとから補完対象）かどうかを判定する。
+ * 指定された試合日が補完対象期間（過去1週間以内）かどうかを返す。
+ * 1週間より前の試合は誰と組んだか忘れてしまうため、未入力催促の対象外にする。
+ */
+export function isWithinCompletionWindow(
+  matchDate: string,
+  todayJst: string,
+  windowDays: number = COMPLETION_WINDOW_DAYS
+): boolean {
+  const today = parseISO(todayJst);
+  const target = parseISO(matchDate);
+  if (Number.isNaN(today.getTime()) || Number.isNaN(target.getTime())) {
+    return false;
+  }
+  const diffDays = differenceInCalendarDays(today, target);
+  return diffDays <= windowDays;
+}
+
+/**
+ * メンバーが未入力かどうか（純粋な入力状態判定）。
  * - 相手チームが空（スコアのみ記録、またはパートナーのみ記録）
  * - ダブルス片方のみ3人入力されている（2人 vs 1人、1人 vs 2人）
  * ※ 1人 vs 1人（シングルス）や 2人 vs 2人（ダブルス）は完了扱い
@@ -11,6 +33,13 @@ export function isMatchIncomplete(match: Match): boolean {
   if (match.team1.length === 2 && match.team2.length < 2) return true;
   if (match.team2.length === 2 && match.team1.length < 2) return true;
   return false;
+}
+
+/** 過去1週間以内 かつ メンバー未入力（＝今補完を案内すべき試合）かどうか */
+export function isCompletableMatch(match: Match, todayJst: string): boolean {
+  return (
+    isWithinCompletionWindow(match.date, todayJst) && isMatchIncomplete(match)
+  );
 }
 
 /** 古い順（同日の場合は第1試合→第N試合の順）に並べる */
