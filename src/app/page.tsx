@@ -128,6 +128,7 @@ async function DashboardContent() {
   const my = toMyMatches(matches, myName);
   const latestDate = my.at(-1)?.date;
   const form = calcFormScore(my);
+  const total = calcRecentForm(my, my.length);
   const recent10 = calcRecentForm(my, 10);
   const streaks = calcStreaks(my);
 
@@ -147,19 +148,30 @@ async function DashboardContent() {
       {my.length > 0 && (
         <Link
           href="/stats"
-          className="flex items-center justify-between bg-gray-900 rounded-2xl p-5 hover:bg-gray-800/80 transition-colors"
+          className="block bg-gray-900 rounded-2xl p-5 hover:bg-gray-800/80 transition-colors"
         >
-          <div>
-            <div className="text-xs text-gray-400">フォームスコア</div>
-            <div className="text-3xl font-black text-green-400 mt-1">
-              {form.at(-1)?.score}
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <div className="text-xs text-gray-400">通算勝率</div>
+              <div className="text-3xl font-black text-white mt-1">
+                {total.winRate}%
+              </div>
+              <div className="text-xs text-gray-400 mt-1">
+                {total.wins}勝{total.losses}敗
+              </div>
             </div>
-            <div className="text-xs text-gray-400 mt-1">
-              直近{recent10.games}試合 {recent10.winRate}% · {streaks.current}
-              {streaks.currentType === "win" ? "連勝中" : "連敗中"}
+            <div>
+              <div className="text-xs text-gray-400">フォームスコア</div>
+              <div className="text-3xl font-black text-green-400 mt-1">
+                {form.at(-1)?.score}
+              </div>
+              <Sparkline values={form.slice(-20).map((p) => p.score)} />
             </div>
           </div>
-          <Sparkline values={form.slice(-20).map((p) => p.score)} />
+          <div className="text-xs text-gray-400 mt-3 pt-3 border-t border-gray-800">
+            直近{recent10.games}試合 {recent10.winRate}% · {streaks.current}
+            {streaks.currentType === "win" ? "連勝中" : "連敗中"}
+          </div>
         </Link>
       )}
 

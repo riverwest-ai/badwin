@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { searchByName } from "@/lib/member-search";
 import { ChemistryEntry, ChemistryStats } from "@/lib/stats";
 
 type TabKey = "partner" | "oppIndividual" | "oppPair";
@@ -47,6 +48,7 @@ export default function ChemistrySection({
 
   const [tab, setTab] = useState<TabKey>(defaultTab);
   const [sortBy, setSortBy] = useState<SortKey>("best");
+  const [query, setQuery] = useState("");
 
   const hasAnyData =
     chemistry.partners.length > 0 ||
@@ -84,8 +86,8 @@ export default function ChemistrySection({
           b.avgMargin - a.avgMargin
       );
     }
-    return sorted;
-  }, [tab, sortBy, chemistry]);
+    return searchByName(sorted, query);
+  }, [tab, sortBy, chemistry, query]);
 
   if (!hasAnyData) {
     return (
@@ -168,10 +170,19 @@ export default function ChemistrySection({
         </select>
       </div>
 
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="名前で検索"
+        aria-label="名前で検索"
+        className="w-full bg-gray-900 border border-gray-800 rounded-xl px-4 py-2 text-base text-white placeholder:text-sm placeholder:text-gray-500 focus:outline-none focus:border-green-500"
+      />
+
       <div className="bg-gray-900 rounded-xl divide-y divide-gray-800">
         {activeEntries.length === 0 ? (
           <div className="px-4 py-8 text-center text-xs text-gray-500">
-            まだ記録がありません
+            {query.trim() ? "見つかりませんでした" : "まだ記録がありません"}
           </div>
         ) : (
           activeEntries.map((entry) => (

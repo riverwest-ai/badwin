@@ -2,6 +2,10 @@
 
 import { useState } from "react";
 import { Member } from "@/lib/types";
+import { normalizeName, searchByName } from "@/lib/member-search";
+
+// 検索していない時に「よく出るメンバー」として並べる人数
+const OTHER_LIMIT = 8;
 
 type SlotKey = "partner" | "opp1" | "opp2";
 
@@ -34,9 +38,10 @@ export default function MemberSlotPicker({
 }: MemberSlotPickerProps) {
   const [manualSlot, setManualSlot] = useState<SlotKey | null>(null);
   const [editingAnchor, setEditingAnchor] = useState(false);
-  const [addingNew, setAddingNew] = useState(false);
-  const [newMemberName, setNewMemberName] = useState("");
+  const [query, setQuery] = useState("");
+  const [showAll, setShowAll] = useState(false);
   const [addingBusy, setAddingBusy] = useState(false);
+  const [addError, setAddError] = useState("");
 
   // 未入力スロットがあればそこへ自動フォーカス、手動指定があれば優先
   const firstEmptySlot: SlotKey | null = !partner
@@ -103,22 +108,23 @@ export default function MemberSlotPicker({
   }
 
   async function handleCreateMember() {
-    const trimmed = newMemberName.trim();
+    const trimmed = query.trim();
     if (!trimmed || addingBusy) return;
     setAddingBusy(true);
+    setAddError("");
     try {
       const res = await fetch("/api/members", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: trimmed }),
       });
-      if (res.ok) {
-        const created: Member = await res.json();
-        onMemberAdded?.(created);
-        setNewMemberName("");
-        setAddingNew(false);
-        handleChipTap(created.name);
-      }
+      if (!res.ok) throw new Error();
+      const created: Member = await res.json();
+      onMemberAdded?.(created);
+      setQuery("");
+      handleChipTap(created.name);
+    } catch {
+      setAddError("追加できませんでした。もう一度試してください。");
     } finally {
       setAddingBusy(false);
     }
@@ -146,7 +152,10 @@ export default function MemberSlotPicker({
       <button
         key={m.id}
         type="button"
-        onClick={() => handleChipTap(m.name)}
+        onClick={() => {
+          handleChipTap(m.name);
+          setQuery("");
+        }}
         className={`px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-all active:scale-95 flex items-center gap-1.5 ${style}`}
       >
         {badge && (
@@ -198,7 +207,7 @@ export default function MemberSlotPicker({
         <div className="min-w-0">
           <div className="text-[10px] text-gray-400 leading-tight">{label}</div>
           <div className="text-sm font-bold truncate mt-0.5">
-            {value || (isActive ? "👇 下からタップ" : "未選択")}
+            {value || (isActive ? "👇 下から選ぶ" : "未選択")}
           </div>
         </div>
         {value && (
@@ -218,7 +227,22 @@ export default function MemberSlotPicker({
     );
   }
 
-  const hasAnyChip = todayMembers.length > 0 || otherMembers.length > 0;
+  const selected = [team1p1, partner, opp1, opp2].filter(Boolean);
+  const allMembers = [...todayMembers, ...otherMembers];
+  const hasAnyChip = allMembers.length > 0;
+  const trimmedQuery = query.trim();
+  const suggestions = trimmedQuery
+    ? searchByName(
+        allMembers.filter((m) => !selected.includes(m.name)),
+        trimmedQuery
+      )
+    : [];
+  const alreadyExists = [...selected, ...allMembers.map((m) => m.name)].some(
+    (name) => normalizeName(name) === normalizeName(trimmedQuery)
+  );
+  const visibleOthers = showAll
+    ? otherMembers
+    : otherMembers.slice(0, OTHER_LIMIT);
 
   return (
     <div className="space-y-3">
@@ -303,83 +327,100 @@ export default function MemberSlotPicker({
           )}
         </div>
 
-        {todayMembers.length > 0 && (
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-semibold text-green-400/90">
-              🟢 この日の参加メンバー
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {todayMembers.map(renderChip)}
-            </div>
-          </div>
-        )}
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setAddError("");
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            // 試合フォームの送信を防ぐ。日本語変換の確定Enterでは選択しない
+            e.preventDefault();
+            if (e.nativeEvent.isComposing || !suggestions[0]) return;
+            handleChipTap(suggestions[0].name);
+            setQuery("");
+          }}
+          disabled={activeSlot === null}
+          placeholder={
+            activeSlot === null
+              ? "変えたい枠をタップしてください"
+              : "名前を1文字入力して検索・追加"
+          }
+          aria-label="メンバーを検索"
+          autoComplete="off"
+          enterKeyHint="done"
+          className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-base text-white placeholder:text-sm placeholder:text-gray-500 focus:outline-none focus:border-green-500 disabled:opacity-50"
+        />
 
-        {otherMembers.length > 0 && (
-          <div className="space-y-1.5">
+        {trimmedQuery ? (
+          <div className="space-y-2">
+            {suggestions.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {suggestions.map(renderChip)}
+              </div>
+            ) : (
+              <p className="text-xs text-gray-500">
+                {alreadyExists ? "すでに選択されています" : "見つかりませんでした"}
+              </p>
+            )}
+            {!alreadyExists && (
+              <button
+                type="button"
+                disabled={addingBusy}
+                onClick={handleCreateMember}
+                className="block py-1 text-xs text-gray-400 hover:text-green-400 disabled:opacity-50 transition-colors"
+              >
+                {addingBusy ? "追加中..." : `＋「${trimmedQuery}」を新しいメンバーとして追加`}
+              </button>
+            )}
+            {addError && <p className="text-xs text-red-400">{addError}</p>}
+          </div>
+        ) : (
+          <>
             {todayMembers.length > 0 && (
-              <div className="text-[11px] font-semibold text-gray-500">
-                その他のメンバー
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-gray-400">
+                  この日の参加メンバー
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {todayMembers.map(renderChip)}
+                </div>
               </div>
             )}
-            <div className="flex flex-wrap gap-1.5">
-              {otherMembers.map(renderChip)}
-            </div>
-          </div>
-        )}
 
-        {!hasAnyChip && (
-          <p className="text-xs text-gray-500 py-1">
-            まだ他のメンバーが登録されていません。下から追加できます。
-          </p>
-        )}
+            {otherMembers.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-gray-400">
+                  {showAll || otherMembers.length <= OTHER_LIMIT
+                    ? "その他のメンバー"
+                    : "よく出るメンバー"}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {visibleOthers.map(renderChip)}
+                </div>
+                {otherMembers.length > OTHER_LIMIT && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAll((v) => !v)}
+                    className="py-1 text-xs text-gray-400 hover:text-white transition-colors"
+                  >
+                    {showAll
+                      ? "少なく表示"
+                      : `ほか${otherMembers.length - OTHER_LIMIT}人を表示`}
+                  </button>
+                )}
+              </div>
+            )}
 
-        {/* インライン新規メンバー追加 */}
-        <div className="pt-1 border-t border-gray-800/80">
-          {addingNew ? (
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={newMemberName}
-                onChange={(e) => setNewMemberName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleCreateMember();
-                  }
-                }}
-                placeholder="新しいメンバー名"
-                autoFocus
-                className="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-green-500"
-              />
-              <button
-                type="button"
-                disabled={!newMemberName.trim() || addingBusy}
-                onClick={handleCreateMember}
-                className="px-3 py-1.5 rounded-lg bg-green-500 hover:bg-green-400 disabled:opacity-40 text-black text-xs font-bold shrink-0"
-              >
-                {addingBusy ? "追加中..." : "追加して選択"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAddingNew(false);
-                  setNewMemberName("");
-                }}
-                className="px-2 py-1.5 text-xs text-gray-500 hover:text-gray-300 shrink-0"
-              >
-                閉じる
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setAddingNew(true)}
-              className="text-xs text-gray-400 hover:text-green-400 transition-colors"
-            >
-              ＋ リストにいないメンバーを追加
-            </button>
-          )}
-        </div>
+            {!hasAnyChip && (
+              <p className="text-xs text-gray-500 py-1">
+                名前を入力すると、新しいメンバーを追加できます。
+              </p>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
