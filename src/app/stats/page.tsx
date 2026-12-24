@@ -8,20 +8,22 @@ import {
   calcStreaks,
   calcMarginStats,
   calcMarginBuckets,
-  calcAchievements,
   calcChemistryStats,
   FORM_START,
 } from "@/lib/stats";
 import { isCompletableMatch } from "@/lib/match-utils";
+import { calcAchievements } from "@/lib/achievements";
+import AchievementsSection from "@/components/AchievementsSection";
+import Tabs from "@/components/Tabs";
 import FormScoreChart from "@/components/FormScoreChart";
 import ChemistrySection from "@/components/ChemistrySection";
 import { StatsSkeleton, ListSkeleton } from "@/components/Skeleton";
-import { formatDateJa, todayJstString } from "@/lib/date";
+import { todayJstString } from "@/lib/date";
 import { getCurrentMemberName } from "@/lib/current-member-server";
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="bg-gray-900 rounded-xl px-4 py-3 border border-gray-800">
+    <div className="bg-gray-900 rounded-xl px-4 py-3">
       <div className="text-xs text-gray-500">{label}</div>
       <div className="text-xl font-bold text-white mt-1">{value}</div>
       {sub && <div className="text-xs text-gray-500 mt-0.5">{sub}</div>}
@@ -54,6 +56,7 @@ async function StatsContent() {
   const form = calcFormScore(my);
   const current = form.at(-1)!;
   const best = form.reduce((a, b) => (b.score > a.score ? b : a));
+  const total = calcRecentForm(my, my.length);
   const recent10 = calcRecentForm(my, 10);
   const streaks = calcStreaks(my);
   const chemistry = calcChemistryStats(matches, myName);
@@ -63,57 +66,42 @@ async function StatsContent() {
   const margin = calcMarginStats(my);
   const buckets = calcMarginBuckets(my);
   const maxBucket = Math.max(...buckets.map((b) => b.count), 1);
-  const achievements = calcAchievements(my);
-  const earnedCount = achievements.filter((a) => a.earned).length;
+  const achievements = calcAchievements(my, today);
 
-  return (
-    <>
-      {/* フォームスコア */}
-      <div className="bg-gradient-to-br from-green-900/40 to-gray-900 rounded-2xl p-5 border border-green-800/30">
-        <div className="flex items-end justify-between mb-1">
-          <div>
-            <p className="text-gray-400 text-sm">フォームスコア</p>
-            <div className="flex items-end gap-3">
-              <span className="text-5xl font-black text-green-400">{current.score}</span>
-              <span className={`mb-1.5 text-sm font-bold ${current.won ? "text-green-400" : "text-red-400"}`}>
-                前試合 {current.delta >= 0 ? "+" : ""}{current.delta} {current.won ? "WIN" : "LOSE"}
-              </span>
-            </div>
-          </div>
-          <div className="text-right text-xs text-gray-500 mb-1 shrink-0">
-            <div className="whitespace-nowrap">自己ベスト {best.score}</div>
-            <div className="mt-0.5 whitespace-nowrap">開始値 {FORM_START} · {my.length}試合</div>
-          </div>
+  const condition = (
+    <div className="space-y-3">
+      <div className="bg-gray-900 rounded-2xl p-5">
+        <p className="text-gray-400 text-xs">フォームスコア</p>
+        <div className="flex items-end justify-between mb-2">
+          <span className="text-5xl font-black text-green-400">{current.score}</span>
+          <span className="text-xs text-gray-500 mb-1">自己ベスト {best.score}</span>
         </div>
         <FormScoreChart points={form} />
-        <p className="text-xs text-gray-600 mt-1">勝敗と点差の割合で毎試合変動します(完封で±60。15点/21点マッチどちらも公平)</p>
+        <p className="text-xs text-gray-500 mt-1">勝敗と点差で毎試合変動します(開始値 {FORM_START})</p>
       </div>
-
-      {/* フォームタイル */}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <Tile
-          label="直近10試合"
+          label="通算"
+          value={`${total.winRate}%`}
+          sub={`${total.wins}勝${total.losses}敗`}
+        />
+        <Tile
+          label={`直近${recent10.games}試合`}
           value={`${recent10.winRate}%`}
           sub={`${recent10.wins}勝${recent10.losses}敗`}
         />
         <Tile
-          label={streaks.currentType === "win" ? "連勝中" : "連敗中"}
-          value={`${streaks.current}${streaks.currentType === "win" ? "連勝" : "連敗"}`}
-          sub={streaks.currentType === "win" ? "この調子!" : "切り替えよう"}
+          label="いま"
+          value={`${streaks.current}${streaks.currentType === "win" ? "連勝中" : "連敗中"}`}
         />
-        <Tile label="自己ベスト連勝" value={`${streaks.bestWin}連勝`} />
+        <Tile label="最多連勝" value={`${streaks.bestWin}連勝`} />
       </div>
+    </div>
+  );
 
-      {/* 相性・対戦分析 */}
-      <ChemistrySection
-        chemistry={chemistry}
-        mode="full"
-        incompleteCount={incompleteCount}
-      />
-
-      {/* 点差分析 */}
+  const marginPanel = (
+    <div className="space-y-5">
       <div>
-        <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">点差分析</h2>
         {margin.byFormat.map((f) => (
           <div key={f.format} className="mb-2">
             <div className="text-xs text-gray-600 mb-1">{f.format}点マッチ({f.count}試合)</div>
@@ -135,14 +123,12 @@ async function StatsContent() {
             value={margin.deuce.count > 0 ? `${margin.deuce.winRate}%` : "—"}
             sub={margin.deuce.count > 0 ? `${margin.deuce.wins}勝${margin.deuce.count - margin.deuce.wins}敗` : "まだなし"}
           />
-          <Tile label="完封級の勝利" value={`${margin.shutoutWins}回`} sub="相手を大差で圧倒" />
+          <Tile label="完封級の勝利" value={`${margin.shutoutWins}回`} />
         </div>
       </div>
-
-      {/* 点差分布 */}
       <div>
-        <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">点差の分布</h2>
-        <div className="bg-gray-900 rounded-xl p-4 border border-gray-800 space-y-1.5">
+        <h2 className="text-sm font-semibold text-gray-400 mb-2">点差の分布</h2>
+        <div className="bg-gray-900 rounded-xl p-4 space-y-1.5">
           {buckets.map((b, i) => (
             <div
               key={`${b.side}-${b.label}`}
@@ -162,64 +148,35 @@ async function StatsContent() {
           ))}
         </div>
       </div>
+    </div>
+  );
 
-      {/* 実績 */}
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">実績</h2>
-          <span className="text-xs text-gray-500">{earnedCount} / {achievements.length} 解除</span>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          {achievements.map((a) => (
-            <div
-              key={a.id}
-              className={`rounded-xl p-3 border ${
-                a.earned
-                  ? "bg-green-900/20 border-green-800/40"
-                  : "bg-gray-900/60 border-gray-800"
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <span className={`text-2xl ${a.earned ? "" : "grayscale opacity-40"}`}>{a.icon}</span>
-                <div className="min-w-0">
-                  <div className={`text-sm font-bold truncate ${a.earned ? "text-white" : "text-gray-500"}`}>
-                    {a.title}
-                  </div>
-                  <div className="text-xs text-gray-600 truncate">{a.desc}</div>
-                </div>
-              </div>
-              {a.earned && a.earnedDate ? (
-                <div className="text-xs text-green-500/80 mt-2">
-                  ✓ {formatDateJa(a.earnedDate, "yyyy年M月d日")} 達成
-                </div>
-              ) : (
-                <div className="mt-2">
-                  <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gray-600 rounded-full"
-                      style={{ width: `${Math.round((a.current / a.target) * 100)}%` }}
-                    />
-                  </div>
-                  <div className="text-xs text-gray-600 mt-1 text-right">
-                    {a.current} / {a.target}
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-    </>
+  return (
+    <Tabs
+      tabs={[
+        { key: "form", label: "調子", content: condition },
+        {
+          key: "chemistry",
+          label: "相性",
+          content: (
+            <ChemistrySection chemistry={chemistry} incompleteCount={incompleteCount} />
+          ),
+        },
+        { key: "margin", label: "点差", content: marginPanel },
+        {
+          key: "achievements",
+          label: "実績",
+          content: <AchievementsSection achievements={achievements} />,
+        },
+      ]}
+    />
   );
 }
 
 export default function StatsPage() {
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-white">分析</h1>
-        <p className="text-gray-500 text-sm mt-1">フォームスコアと点差から調子を読む</p>
-      </div>
+    <div className="space-y-4">
+      <h1 className="text-xl font-bold text-white">分析</h1>
       <Suspense fallback={<><StatsSkeleton /><ListSkeleton count={3} /></>}>
         <StatsContent />
       </Suspense>

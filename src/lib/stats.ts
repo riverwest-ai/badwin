@@ -12,7 +12,7 @@ export type MyMatch = {
   margin: number;
   won: boolean;
   format: 15 | 21; // 何点マッチか(勝者スコアから推定)
-  hasOpponents: boolean;
+  opponents: string[];
   partner: string | null;
 };
 
@@ -45,7 +45,7 @@ export function toMyMatches(matches: Match[], myName: string = MY_NAME): MyMatch
         margin: myScore - oppScore,
         won: myScore > oppScore,
         format: (Math.max(myScore, oppScore) >= 21 ? 21 : 15) as 15 | 21,
-        hasOpponents: oppTeam.length > 0,
+        opponents: oppTeam,
         partner: myTeam.find((p) => p !== myName) ?? null,
       };
     })
@@ -196,95 +196,6 @@ export function calcMarginBuckets(myMatches: MyMatch[]): MarginBucket[] {
     count: myMatches.filter((m) => -m.margin >= b.min && -m.margin <= b.max).length,
   }));
   return [...winBuckets, ...lossBuckets];
-}
-
-// --- 実績 ---
-
-export type Achievement = {
-  id: string;
-  icon: string;
-  title: string;
-  desc: string;
-  earned: boolean;
-  earnedDate?: string;
-  current: number;
-  target: number;
-};
-
-type Counter = {
-  id: string;
-  icon: string;
-  title: string;
-  desc: string;
-  target: number;
-  // 各試合を処理して現在の累計値を返す
-  step: (m: MyMatch, prev: number) => number;
-};
-
-const COUNTERS: Counter[] = [
-  { id: "first-win", icon: "🏸", title: "初勝利", desc: "はじめて試合に勝つ", target: 1, step: (m, p) => p + (m.won ? 1 : 0) },
-  { id: "wins-50", icon: "💪", title: "50勝", desc: "通算50勝を達成する", target: 50, step: (m, p) => p + (m.won ? 1 : 0) },
-  { id: "wins-100", icon: "👑", title: "100勝", desc: "通算100勝を達成する", target: 100, step: (m, p) => p + (m.won ? 1 : 0) },
-  { id: "wins-200", icon: "🏆", title: "200勝", desc: "通算200勝を達成する", target: 200, step: (m, p) => p + (m.won ? 1 : 0) },
-  { id: "games-100", icon: "🏃", title: "100試合", desc: "通算100試合に出場する", target: 100, step: (_, p) => p + 1 },
-  { id: "games-300", icon: "⛰️", title: "300試合", desc: "通算300試合に出場する", target: 300, step: (_, p) => p + 1 },
-  { id: "shutout", icon: "✋", title: "完封級", desc: "相手を大きく抑えて勝つ(21点:10点以下/15点:7点以下)", target: 1, step: (m, p) => p + (isShutoutWin(m) ? 1 : 0) },
-  { id: "close-10", icon: "🎯", title: "接戦ハンター", desc: "2点差以内の勝利を10回", target: 10, step: (m, p) => p + (m.won && m.margin <= 2 ? 1 : 0) },
-  { id: "deuce-5", icon: "🧊", title: "デュース職人", desc: "デュースにもつれた試合の勝利を5回", target: 5, step: (m, p) => p + (m.won && isDeuce(m) ? 1 : 0) },
-];
-
-const STREAK_TARGETS = [
-  { id: "streak-3", icon: "🔥", title: "3連勝", desc: "3連勝を達成する", target: 3 },
-  { id: "streak-5", icon: "⚡", title: "5連勝", desc: "5連勝を達成する", target: 5 },
-  { id: "streak-10", icon: "🌪️", title: "10連勝", desc: "10連勝を達成する", target: 10 },
-];
-
-export function calcAchievements(myMatches: MyMatch[]): Achievement[] {
-  const results: Achievement[] = [];
-
-  for (const c of COUNTERS) {
-    let value = 0;
-    let earnedDate: string | undefined;
-    for (const m of myMatches) {
-      value = c.step(m, value);
-      if (value >= c.target && !earnedDate) earnedDate = m.date;
-    }
-    results.push({
-      id: c.id,
-      icon: c.icon,
-      title: c.title,
-      desc: c.desc,
-      earned: value >= c.target,
-      earnedDate,
-      current: Math.min(value, c.target),
-      target: c.target,
-    });
-  }
-
-  let run = 0;
-  let bestWin = 0;
-  const streakDates: Record<number, string> = {};
-  for (const m of myMatches) {
-    run = m.won ? run + 1 : 0;
-    if (run > bestWin) bestWin = run;
-    for (const s of STREAK_TARGETS) {
-      if (run === s.target && !streakDates[s.target]) streakDates[s.target] = m.date;
-    }
-  }
-  for (const s of STREAK_TARGETS) {
-    results.push({
-      id: s.id,
-      icon: s.icon,
-      title: s.title,
-      desc: s.desc,
-      earned: bestWin >= s.target,
-      earnedDate: streakDates[s.target],
-      current: Math.min(bestWin, s.target),
-      target: s.target,
-    });
-  }
-
-  return results.sort((a, b) => Number(b.earned) - Number(a.earned));
 }
 
 // --- 相性分析（パートナー相性・個人別対戦相性・相手ペア別相性） ---

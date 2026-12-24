@@ -55,40 +55,22 @@ async function RankingList() {
 
   return (
     <>
-      <div className="space-y-2">
+      <div className="bg-gray-900 rounded-xl divide-y divide-gray-800">
         {playedStats.map((s, i) => (
-          <div key={s.name} className={`rounded-xl p-4 border flex items-center gap-4 ${i === 0 ? "bg-yellow-900/20 border-yellow-700/40" : i === 1 ? "bg-gray-400/10 border-gray-500/40" : i === 2 ? "bg-orange-900/20 border-orange-700/40" : "bg-gray-900 border-gray-800"}`}>
-            <div className="w-10 text-center">
-              {i < 3 ? <span className="text-2xl">{MEDALS[i]}</span> : <span className="text-gray-500 font-bold text-lg">{i + 1}</span>}
-            </div>
-            <div className="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center font-bold text-gray-200">
-              {s.name[0]}
-            </div>
-            <div className="flex-1">
-              <div className="font-semibold text-white">{s.name}</div>
-              <div className="text-xs text-gray-500 mt-0.5">{s.total}試合 · {s.wins}勝{s.losses}敗</div>
-            </div>
-            <div className="text-right">
-              <div className={`text-xl font-black ${s.winRate >= 60 ? "text-green-400" : s.winRate >= 40 ? "text-yellow-400" : "text-red-400"}`}>{s.winRate}%</div>
-              <div className="w-20 h-1.5 bg-gray-800 rounded-full mt-1 overflow-hidden">
-                <div className={`h-full rounded-full ${s.winRate >= 60 ? "bg-green-500" : s.winRate >= 40 ? "bg-yellow-500" : "bg-red-500"}`} style={{ width: `${s.winRate}%` }} />
-              </div>
-            </div>
+          <div key={s.name} className="flex items-center gap-3 px-4 py-3">
+            <span className="w-7 shrink-0 text-center text-gray-500 font-bold">
+              {MEDALS[i] ?? i + 1}
+            </span>
+            <span className="flex-1 min-w-0 truncate font-semibold text-white">{s.name}</span>
+            <span className="text-xs text-gray-500">{s.wins}勝{s.losses}敗</span>
+            <span className="w-14 text-right text-lg font-bold tabular-nums">{s.winRate}%</span>
           </div>
         ))}
       </div>
       {noGameStats.length > 0 && (
-        <div>
-          <h2 className="text-sm font-semibold text-gray-600 uppercase tracking-wider mb-2 mt-4">未出場</h2>
-          <div className="space-y-2">
-            {noGameStats.map((s) => (
-              <div key={s.name} className="bg-gray-900/50 rounded-xl px-4 py-3 border border-gray-800/50 flex items-center gap-3">
-                <div className="w-8 h-8 rounded-full bg-gray-800 flex items-center justify-center font-bold text-gray-500 text-sm">{s.name[0]}</div>
-                <span className="text-gray-500">{s.name}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <p className="text-xs text-gray-500">
+          未出場: {noGameStats.map((s) => s.name).join("、")}
+        </p>
       )}
     </>
   );
@@ -97,10 +79,7 @@ async function RankingList() {
 export default function RankingPage() {
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-white">勝率ランキング</h1>
-        <p className="text-gray-500 text-sm mt-1">全メンバーの戦績</p>
-      </div>
+      <h1 className="text-xl font-bold text-white">勝率ランキング</h1>
       <Suspense fallback={<ListSkeleton count={4} />}>
         <RankingList />
       </Suspense>
